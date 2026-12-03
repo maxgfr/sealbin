@@ -10,13 +10,14 @@ const BASE = "/sealbin/";
 
 /**
  * Lazy chunks link mode needs offline, beyond the shell: the View and Delete screens (Burn,
- * Unlock and ErrorState come with View), the link codec, Argon2 for password links, and Shiki's
+ * Unlock and ErrorState come with View), the link codec with pqbox (its WebAssembly does the
+ * encryption and the Argon2id of password links), and Shiki's
  * core + JS engine. Grammars and themes stay runtime-cached.
  */
 const OFFLINE_LINK_MODE = [
   /^src\/ui\/screens\/(View|Delete)\.tsx$/,
   /^src\/core\/codec\.ts$/,
-  /^node_modules\/hash-wasm\//,
+  /^node_modules\/pqbox\//,
   /^node_modules\/shiki\/dist\/(core|engine-javascript)\.mjs$/,
 ];
 

@@ -1,6 +1,19 @@
 # Security
 
-sealbin is a static site. Pastes are compressed and encrypted (AES-256-GCM, key derived with HKDF-SHA-256) in the browser before they leave it. This document describes what that protects and what it does not.
+sealbin is a static site. Pastes are compressed and encrypted in the browser before they leave it. This document describes what that protects and what it does not.
+
+## Cryptography
+
+Every primitive comes from [pqbox](https://github.com/maxgfr/pqbox) (npm `pqbox`), which compiles pinned RustCrypto crates to WebAssembly. sealbin itself implements none.
+
+- **Link secret**: 32 random bytes from pqbox's key generator (the browser's CSPRNG).
+- **Keys**: HKDF-SHA-256 derives separate values from the secret with distinct labels: the encryption key, the Nostr event identifier and, for burn-after-reading pastes, the Nostr signing key.
+- **Encryption**: XChaCha20-Poly1305 with a random 192-bit nonce. The paste's header (format version, flags, Argon2id salt) and, on Nostr, the publishing key are bound in as associated data, so none of them can be altered or swapped.
+- **Passwords**: Argon2id (64 MiB, 3 passes, 1 lane) stretches the password with a random 16-byte salt, and the result is combined with the link secret before HKDF. The costs are fixed by the format version, never read from the paste, so a forged paste cannot make the browser spend more (or less).
+- **Versions**: every sealed paste starts with a format version byte. Unknown versions are refused, including the AES-GCM format (v1) of earlier development builds: sealbin had no users then, so there is no compatibility path.
+- **Nostr events** are signed with secp256k1 Schnorr keys and identified by SHA-256, as the Nostr protocol requires. Those signatures only decide which relay events exist and who may delete them; the paste's confidentiality and integrity come from the encryption above.
+
+The encryption is symmetric, with 256-bit keys, which is considered resistant to quantum computers. There is no key exchange: the key travels in the link.
 
 ## Trust model
 
@@ -23,7 +36,7 @@ A password is a second factor on top of the key in the link. It is stretched wit
 ## Browser hardening
 
 - Content Security Policy, set by a `<meta>` tag injected at build time: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' <relays>; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`. `connect-src` lists only the configured relays. `frame-ancestors` cannot be set from a `<meta>` tag and GitHub Pages does not allow custom headers, so framing is not blocked.
-- `'wasm-unsafe-eval'` is needed for the Argon2id WebAssembly module. `'unsafe-inline'` for styles is needed by the editor. There is no `'unsafe-eval'` and no inline script.
+- `'wasm-unsafe-eval'` is needed for pqbox's WebAssembly module. `'unsafe-inline'` for styles is needed by the editor. There is no `'unsafe-eval'` and no inline script.
 - No analytics, no CDN, no third-party requests.
 - Rendered Markdown is sanitised with DOMPurify. The raw view is a `text/plain` `blob:` URL.
 - The service worker only caches same-origin files.

@@ -1,18 +1,30 @@
 /**
- * Key material for sealbin.
+ * Key material for sealbin. Every primitive comes from pqbox (https://github.com/maxgfr/pqbox),
+ * which embeds its WebAssembly: this module, like the codec that imports it, is only loaded on
+ * demand.
  *
  * Every paste has one random 32-byte `secret`. Everything else is derived from it with
  * HKDF-SHA-256 (empty salt) and a distinct `info` label, so knowing one derived value never
  * reveals another:
- *   - `sealbin/v1/enc`         → AES-256-GCM key (IKM = secret, or secret ‖ argon2id(pwd) with a password)
- *   - `sealbin/v1/nostr-id`    → 32 bytes, hex: the `d` tag of the Nostr event
- *   - `sealbin/v1/burn-signer` → secp256k1 secret key that signs (and later deletes) burn pastes
+ *   - `sealbin/v2/enc`         → XChaCha20-Poly1305 key (IKM = secret, or secret ‖ argon2id(pwd) with a password)
+ *   - `sealbin/v2/nostr-id`    → 32 bytes, hex: the `d` tag of the Nostr event
+ *   - `sealbin/v2/burn-signer` → secp256k1 secret key that signs (and later deletes) burn pastes
  *
  * Non-burn Nostr pastes are signed by a random `owner key` (see nostr.ts), shown once in the
- * delete link. Passwords go through argon2id (hash-wasm, imported on demand); the parameters travel in the payload
- * header so they can be raised later without breaking old links.
+ * delete link. Passwords go through Argon2id with costs fixed by the format version
+ * (`PASSWORD_COSTS`): they are never read from a paste, so a forged one cannot change them. Raising
+ * them means a new format version.
  */
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import {
+  decrypt,
+  encrypt,
+  generateKey,
+  hkdfSha256,
+  PqboxError,
+  passwordDeriveKey,
+  passwordGenerateSalt,
+} from "pqbox";
 import { SealbinError } from "./errors";
 import { toHex } from "./hex";
 
@@ -20,17 +32,14 @@ export { toHex };
 
 export const SECRET_BYTES = 32;
 export const SALT_BYTES = 16;
+/** pqbox AEAD ciphertext overhead: 6-byte header, 24-byte XChaCha20 nonce, 16-byte tag. */
+export const AEAD_OVERHEAD = 46;
 
-export interface ArgonParams {
-  memoryKiB: number;
-  iterations: number;
-  parallelism: number;
-}
-
-/** OWASP 2023 argon2id baseline (19 MiB, t=2, p=1): ~0.3–1 s in a browser via Wasm. */
-export const DEFAULT_ARGON: ArgonParams = { memoryKiB: 19_456, iterations: 2, parallelism: 1 };
-/** Upper bounds accepted from an (untrusted) payload header, to avoid hostile CPU/RAM burns. */
-export const MAX_ARGON: ArgonParams = { memoryKiB: 262_144, iterations: 10, parallelism: 4 };
+/**
+ * Argon2id costs of format v2: 64 MiB, 3 passes, 1 lane (pqbox's defaults, written out so a
+ * change of defaults in pqbox cannot silently change the format). About a second in a browser.
+ */
+export const PASSWORD_COSTS = { mCost: 64 * 1024, tCost: 3, pCost: 1 } as const;
 
 export {
   CorruptPayloadError,
@@ -45,12 +54,14 @@ export {
 
 const enc = new TextEncoder();
 
+/** A fresh random 32-byte link secret (pqbox's key generator, the platform CSPRNG). */
 export function generateSecret(): Uint8Array<ArrayBuffer> {
-  return crypto.getRandomValues(new Uint8Array(SECRET_BYTES));
+  return new Uint8Array(generateKey());
 }
 
-export function randomBytes(n: number): Uint8Array<ArrayBuffer> {
-  return crypto.getRandomValues(new Uint8Array(n));
+/** A fresh random 16-byte Argon2id salt. */
+export function generateSalt(): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(passwordGenerateSalt());
 }
 
 /** Random secp256k1 secret key that owns (signs and can delete) a non-burn Nostr paste. */
@@ -58,18 +69,8 @@ export function generateOwnerKey(): Uint8Array {
   return generateSecretKey();
 }
 
-async function hkdf(
-  ikm: Uint8Array<ArrayBuffer>,
-  info: string,
-  bytes: number,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const base = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: enc.encode(info) },
-    base,
-    bytes * 8,
-  );
-  return new Uint8Array(bits);
+function hkdf(ikm: Uint8Array, info: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(hkdfSha256(ikm, { info: enc.encode(info), length: 32 }));
 }
 
 function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -83,13 +84,13 @@ function concat(...parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
 }
 
 export async function deriveNostrId(secret: Uint8Array): Promise<string> {
-  return toHex(await hkdf(concat(secret), "sealbin/v1/nostr-id", 32));
+  return toHex(hkdf(secret, "sealbin/v2/nostr-id"));
 }
 
 /** Deterministic, valid secp256k1 key; retries with a counter in the (astronomically rare) invalid case. */
 export async function deriveBurnSigner(secret: Uint8Array): Promise<Uint8Array> {
   for (let i = 0; ; i++) {
-    const sk = await hkdf(concat(secret), `sealbin/v1/burn-signer${i === 0 ? "" : `/${i}`}`, 32);
+    const sk = hkdf(secret, `sealbin/v2/burn-signer${i === 0 ? "" : `/${i}`}`);
     try {
       getPublicKey(sk);
       return sk;
@@ -99,32 +100,48 @@ export async function deriveBurnSigner(secret: Uint8Array): Promise<Uint8Array> 
   }
 }
 
-export async function hashPassword(
-  password: string,
-  salt: Uint8Array,
-  params: ArgonParams = DEFAULT_ARGON,
-): Promise<Uint8Array> {
-  // hash-wasm (argon2 Wasm) is only loaded when a password is actually used.
-  const { argon2id } = await import("hash-wasm");
-  return argon2id({
-    password,
-    salt,
-    iterations: params.iterations,
-    parallelism: params.parallelism,
-    memorySize: params.memoryKiB,
-    hashLength: 32,
-    outputType: "binary",
-  });
+/** Argon2id(password as UTF-8, salt) with the v2 costs, 32 bytes (pqbox `passwordDeriveKey`). */
+export async function hashPassword(password: string, salt: Uint8Array): Promise<Uint8Array> {
+  return passwordDeriveKey(password, salt, { ...PASSWORD_COSTS, length: 32 });
 }
 
-/** AES-256-GCM key; with a password, IKM = secret ‖ argon2id(password, salt). */
-export async function deriveEncKey(
-  secret: Uint8Array,
-  passwordHash?: Uint8Array,
-): Promise<CryptoKey> {
-  const ikm = passwordHash ? concat(secret, passwordHash) : concat(secret);
-  const raw = await hkdf(ikm, "sealbin/v1/enc", 32);
-  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+/** The XChaCha20-Poly1305 key; with a password, IKM = secret ‖ argon2id(password, salt). */
+export function deriveEncKey(secret: Uint8Array, passwordHash?: Uint8Array): Uint8Array {
+  const ikm = passwordHash ? concat(secret, passwordHash) : secret;
+  try {
+    return hkdf(ikm, "sealbin/v2/enc");
+  } finally {
+    if (passwordHash) ikm.fill(0);
+  }
+}
+
+/** XChaCha20-Poly1305 (pqbox AEAD) with a random 192-bit nonce. The key is wiped afterwards. */
+export function seal(
+  key: Uint8Array,
+  plaintext: Uint8Array,
+  aad: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  try {
+    return new Uint8Array(encrypt(key, plaintext, { aad }));
+  } finally {
+    key.fill(0);
+  }
+}
+
+/** Opens what `seal` produced; null when the key, the data or the associated data do not match. */
+export function unseal(
+  key: Uint8Array,
+  sealed: Uint8Array,
+  aad: Uint8Array,
+): Uint8Array<ArrayBuffer> | null {
+  try {
+    return new Uint8Array(decrypt(key, sealed, { aad }));
+  } catch (err) {
+    if (err instanceof PqboxError) return null;
+    throw err;
+  } finally {
+    key.fill(0);
+  }
 }
 
 export { concat };

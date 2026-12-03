@@ -1,15 +1,19 @@
 import { getPublicKey } from "nostr-tools/pure";
+import { passwordDeriveKey } from "pqbox";
 import { describe, expect, it } from "vitest";
 import {
   deriveBurnSigner,
   deriveNostrId,
   generateOwnerKey,
+  generateSalt,
   generateSecret,
   hashPassword,
+  PASSWORD_COSTS,
   SECRET_BYTES,
 } from "./crypto";
 
-const FAST = { memoryKiB: 64, iterations: 1, parallelism: 1 };
+/** Argon2id at the format costs (64 MiB, 3 passes) takes about a second per derivation. */
+const ARGON_TIMEOUT = 30_000;
 
 describe("crypto", () => {
   it("generates fresh 32-byte secrets", () => {
@@ -41,12 +45,24 @@ describe("crypto", () => {
     expect(getPublicKey(k)).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("hashes passwords with argon2id deterministically per salt", async () => {
-    const salt = new Uint8Array(16).fill(3);
-    const h1 = await hashPassword("hunter2", salt, FAST);
-    expect(h1).toHaveLength(32);
-    expect(await hashPassword("hunter2", salt, FAST)).toEqual(h1);
-    expect(await hashPassword("hunter3", salt, FAST)).not.toEqual(h1);
-    expect(await hashPassword("hunter2", new Uint8Array(16).fill(4), FAST)).not.toEqual(h1);
+  it(
+    "hashes passwords with argon2id deterministically per salt, at the v2 costs",
+    async () => {
+      expect(PASSWORD_COSTS).toEqual({ mCost: 65_536, tCost: 3, pCost: 1 });
+      const salt = new Uint8Array(16).fill(3);
+      const h1 = await hashPassword("hunter2", salt);
+      expect(h1).toHaveLength(32);
+      expect(await hashPassword("hunter2", salt)).toEqual(h1);
+      expect(await hashPassword("hunter3", salt)).not.toEqual(h1);
+      expect(await hashPassword("hunter2", new Uint8Array(16).fill(4))).not.toEqual(h1);
+      // Plain Argon2id v1.3: the same key as pqbox's own derivation with explicit costs.
+      expect(h1).toEqual(passwordDeriveKey("hunter2", salt, { mCost: 65_536, tCost: 3, pCost: 1 }));
+    },
+    ARGON_TIMEOUT,
+  );
+
+  it("generates 16-byte salts", () => {
+    expect(generateSalt()).toHaveLength(16);
+    expect(generateSalt()).not.toEqual(generateSalt());
   });
 });

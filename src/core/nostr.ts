@@ -9,7 +9,7 @@
  * `d` = nostrId and carries a `chunks` tag with the count (absent = 1, the format of pastes
  * published before chunking); chunk i > 0 uses `d` = `<nostrId>:<i>`. All chunks are signed by
  * the same key. Readers fetch the other chunks by `d` + that author only, then open the joined
- * blob: the AES-GCM tag covers the whole blob, so a missing, reordered or forged chunk fails.
+ * blob: the AEAD tag covers the whole blob, so a missing, reordered or forged chunk fails.
  * Deletion tombstones every chunk; the delete link only holds (nostrId, owner key), so
  * `deletePaste` reads the count from the author's chunk 0 when the caller does not know it.
  *
@@ -24,7 +24,7 @@
  *
  * Readers do not know the owner's pubkey, so `fetchPaste` filters by kind + `#d` only (the burn
  * pubkey is not enough to cover normal pastes). Authenticity instead comes from the ciphertext:
- * it is AES-GCM-bound (additional data) to the author's pubkey, so only someone holding the secret
+ * it is bound (AEAD additional data) to the author's pubkey, so only someone holding the secret
  * can produce an event that opens, and a copy of the ciphertext re-signed by another key (which
  * would survive the owner's deletion) fails to open and is ignored.
  */
@@ -40,7 +40,7 @@ import {
   toBase64Url,
 } from "./codec";
 import {
-  type ArgonParams,
+  AEAD_OVERHEAD,
   deriveBurnSigner,
   deriveNostrId,
   ExpiredError,
@@ -60,7 +60,7 @@ export const DELETION_KIND = 5;
 export const CHUNK_CHARS = 100_000;
 /**
  * Enough chunks for the largest sealed paste: deflate of MAX_PLAINTEXT_BYTES (zlib's worst-case
- * bound for incompressible input) plus the header, Argon2 parameters, IV and GCM tag.
+ * bound for incompressible input) plus the header, the Argon2 salt and the pqbox AEAD overhead.
  */
 const MAX_SEALED_BYTES =
   MAX_PLAINTEXT_BYTES +
@@ -69,9 +69,8 @@ const MAX_SEALED_BYTES =
   (MAX_PLAINTEXT_BYTES >> 25) +
   13 +
   2 +
-  22 +
-  12 +
-  16;
+  16 +
+  AEAD_OVERHEAD;
 export const MAX_CHUNKS = Math.ceil(Math.ceil((MAX_SEALED_BYTES * 4) / 3) / CHUNK_CHARS);
 /** Max base64url content of a paste, all chunks together. */
 export const MAX_CONTENT_CHARS = MAX_CHUNKS * CHUNK_CHARS;
@@ -187,7 +186,7 @@ function chunkCount(event: Event): number | null {
 
 export async function publishPaste(
   paste: Paste,
-  opts: NostrOptions & { password?: string; argon?: ArgonParams; secret?: Uint8Array } = {},
+  opts: NostrOptions & { password?: string; secret?: Uint8Array } = {},
 ): Promise<PublishResult> {
   const secret = opts.secret ?? generateSecret();
   const nostrId = await deriveNostrId(secret);
@@ -195,7 +194,6 @@ export async function publishPaste(
   const pubkey = getPublicKey(ownerKey);
   const seal: SealOptions = { aad: authorBinding(pubkey) };
   if (opts.password !== undefined) seal.password = opts.password;
-  if (opts.argon) seal.argon = opts.argon;
   const content = toBase64Url(await sealPaste(paste, secret, seal));
   if (content.length > MAX_CONTENT_CHARS)
     throw new TooLargeError(content.length, MAX_CONTENT_CHARS);
