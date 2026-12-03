@@ -28,11 +28,13 @@ import {
 } from "./nostr";
 import { startTestRelay, type TestRelay } from "./testing/relay";
 
+/** Argon2id at the format costs (64 MiB, 3 passes) takes about a second per derivation. */
+const ARGON_TIMEOUT = 30_000;
+
 // Real-socket tests run under Node: use `ws`, since undici's WebSocket re-fires
 // "error" when nostr-tools closes a refused socket, recursing until stack overflow.
 useWebSocketImplementation(WebSocket);
 
-const FAST = { memoryKiB: 64, iterations: 1, parallelism: 1 };
 const RELAYS = ["wss://a.example", "wss://b.example"];
 
 function paste(overrides: Partial<Paste> = {}): Paste {
@@ -131,17 +133,23 @@ describe("nostr store (mocked pool)", () => {
     expect(got.eventId).toBe(res.eventId);
   });
 
-  it("handles passwords", async () => {
-    const pool = new FakePool();
-    const res = await publishPaste(paste(), { ...opts(pool), password: "pw", argon: FAST });
-    await expect(fetchPaste(res.secret, opts(pool))).rejects.toBeInstanceOf(PasswordRequiredError);
-    await expect(fetchPaste(res.secret, { ...opts(pool), password: "no" })).rejects.toBeInstanceOf(
-      WrongPasswordError,
-    );
-    expect((await fetchPaste(res.secret, { ...opts(pool), password: "pw" })).paste).toEqual(
-      paste(),
-    );
-  });
+  it(
+    "handles passwords",
+    async () => {
+      const pool = new FakePool();
+      const res = await publishPaste(paste(), { ...opts(pool), password: "pw" });
+      await expect(fetchPaste(res.secret, opts(pool))).rejects.toBeInstanceOf(
+        PasswordRequiredError,
+      );
+      await expect(
+        fetchPaste(res.secret, { ...opts(pool), password: "no" }),
+      ).rejects.toBeInstanceOf(WrongPasswordError);
+      expect((await fetchPaste(res.secret, { ...opts(pool), password: "pw" })).paste).toEqual(
+        paste(),
+      );
+    },
+    ARGON_TIMEOUT,
+  );
 
   it("ignores forged, re-signed and badly signed events with the same d tag", async () => {
     const pool = new FakePool();

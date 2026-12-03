@@ -2,7 +2,7 @@
  * Compose: write, seal, share.
  * Link mode seals in the browser and puts everything in the URL fragment: no network request.
  * Short link mode publishes the sealed paste to Nostr relays (burn after reading needs it).
- * The crypto (hash-wasm) and Nostr (nostr-tools) modules are imported on demand, never upfront.
+ * The crypto (pqbox, WebAssembly) and Nostr (nostr-tools) modules are imported on demand, never upfront.
  * Prefill: set `composeDraft` (lib/draft.ts) before navigating home. `$mod+S` (Shortcuts) creates.
  */
 import { useComputed, useSignal, useSignalEffect } from "@preact/signals";

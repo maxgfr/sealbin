@@ -1,7 +1,7 @@
 # sealbin
 
 ## What it is
-sealbin is an encrypted pastebin that runs entirely in the browser, hosted as a static site on GitHub Pages. It descends from wastebin (minimal, fast, code-first paste sharing) but drops the server: the paste is compressed and encrypted (AES-GCM) client-side, and the key lives only in the URL fragment, which never leaves the browser. Zero-knowledge by construction.
+sealbin is an encrypted pastebin that runs entirely in the browser, hosted as a static site on GitHub Pages. It descends from wastebin (minimal, fast, code-first paste sharing) but drops the server: the paste is compressed and encrypted (XChaCha20-Poly1305, via pqbox) client-side, and the key lives only in the URL fragment, which never leaves the browser. Neither GitHub Pages nor the relays ever see the plaintext or the key.
 
 ## Two sharing modes
 - **Link**: the whole encrypted paste lives in the URL fragment. Works offline, needs no network, produces a long URL.

@@ -1,7 +1,7 @@
 /**
  * Bundle budget: the entry chunk plus everything it imports statically
  * (CodeMirror included) must stay under 200 KB gzip. Lazy chunks (Shiki,
- * highlight.js, marked + DOMPurify, nostr-tools, hash-wasm, uqr) are reported
+ * highlight.js, marked + DOMPurify, nostr-tools, the codec with pqbox, uqr) are reported
  * but not counted. Reads Vite's build manifest (`dist/.vite/manifest.json`).
  */
 import { readdirSync, readFileSync } from "node:fs";

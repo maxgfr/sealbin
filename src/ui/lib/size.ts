@@ -1,7 +1,8 @@
 /**
  * Size limits for sharing, and estimates of what a paste will weigh once sealed.
- * The sealed size is computed without encrypting: deflate-raw output + the fixed header, IV and
- * GCM tag (AES-GCM adds no padding), then base64url. It matches codec.ts's format v1.
+ * The sealed size is computed without encrypting: deflate-raw output + the fixed header and the
+ * pqbox AEAD overhead (XChaCha20-Poly1305 adds no padding), then base64url. It matches codec.ts's
+ * format v2.
  */
 
 /** Not a limit: above this, some chat apps and browsers cut links, so a hint suggests a short link. */
@@ -18,10 +19,10 @@ export const NOSTR_MAX_CHARS = NOSTR_CHUNK_CHARS * NOSTR_MAX_CHUNKS;
 const SECRET_BYTES = 32;
 /** version + flags */
 const HEADER_BYTES = 2;
-/** salt(16) + memory(4) + iterations(1) + parallelism(1) */
-const PASSWORD_HEADER_BYTES = 22;
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
+/** Argon2id salt (16); the costs are fixed by the format version. */
+const PASSWORD_HEADER_BYTES = 16;
+/** pqbox AEAD ciphertext: 6-byte header, 24-byte nonce, 16-byte tag (crypto.ts AEAD_OVERHEAD). */
+const AEAD_OVERHEAD = 46;
 
 export type MeterState = "ok" | "warning" | "error";
 
@@ -32,7 +33,7 @@ export function base64UrlLength(bytes: number): number {
 
 /** Bytes of the sealed paste for a compressed body of `compressed` bytes. */
 export function sealedBytes(compressed: number, password: boolean): number {
-  return HEADER_BYTES + (password ? PASSWORD_HEADER_BYTES : 0) + IV_BYTES + compressed + TAG_BYTES;
+  return HEADER_BYTES + (password ? PASSWORD_HEADER_BYTES : 0) + compressed + AEAD_OVERHEAD;
 }
 
 /** Length of a link-mode URL: base URL + `#/l/` + base64url(secret ‖ sealed). */

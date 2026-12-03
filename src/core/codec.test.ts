@@ -18,7 +18,11 @@ import {
   WrongPasswordError,
 } from "./crypto";
 
-const FAST = { memoryKiB: 64, iterations: 1, parallelism: 1 };
+/** Argon2id at the format costs (64 MiB, 3 passes) takes about a second per derivation. */
+const ARGON_TIMEOUT = 30_000;
+
+const toB64 = (b: Uint8Array) =>
+  Buffer.from(b).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 function paste(overrides: Partial<Paste> = {}): Paste {
   return {
@@ -42,7 +46,15 @@ describe("sealPaste / openPaste", () => {
     expect(await openPaste(sealed, secret)).toEqual(p);
   });
 
-  it("uses a random IV (same input, different output)", async () => {
+  it("seals with pqbox XChaCha20-Poly1305 after the sealbin header", async () => {
+    const sealed = await sealPaste(paste(), generateSecret());
+    // version, flags, then the pqbox AEAD object: "PQB", format version, type 0x31, cipher 0x01.
+    expect(new TextDecoder().decode(sealed.subarray(2, 5))).toBe("PQB");
+    expect(sealed[6]).toBe(0x31);
+    expect(sealed[7]).toBe(0x01);
+  });
+
+  it("uses a random nonce (same input, different output)", async () => {
     const secret = generateSecret();
     const a = await sealPaste(paste(), secret);
     const b = await sealPaste(paste(), secret);
@@ -69,6 +81,12 @@ describe("sealPaste / openPaste", () => {
     const header = sealed.slice();
     header[1] = (header[1] ?? 0) ^ 0x80;
     await expect(openPaste(header, secret)).rejects.toThrow();
+    // Every byte of the AEAD object counts: its header, nonce and tag.
+    for (const i of [2, 7, 8, 31, 32, sealed.length - 17]) {
+      const t = sealed.slice();
+      t[i] = (t[i] ?? 0) ^ 1;
+      await expect(openPaste(t, secret)).rejects.toBeInstanceOf(WrongKeyError);
+    }
   });
 
   it("binds additional data (e.g. the nostr author)", async () => {
@@ -80,6 +98,27 @@ describe("sealPaste / openPaste", () => {
       openPaste(sealed, secret, { aad: new TextEncoder().encode("author-b") }),
     ).rejects.toBeInstanceOf(WrongKeyError);
   });
+
+  it(
+    "refuses format v1 (sealbin's AES-GCM pastes): no compatibility path",
+    async () => {
+      // A v1 paste as the previous release wrote it: version 1, no flags, 12-byte IV, ciphertext, tag.
+      const v1 = new Uint8Array(2 + 12 + 40 + 16);
+      v1[0] = 1;
+      const err = await openPaste(v1, generateSecret()).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(UnsupportedVersionError);
+      // A v1 password paste carried its Argon2 costs; they are never read.
+      const v1pw = new Uint8Array(2 + 22 + 12 + 40 + 16);
+      v1pw.set([1, 1]);
+      new DataView(v1pw.buffer).setUint32(18, 0xffffffff);
+      await expect(openPaste(v1pw, generateSecret(), { password: "pw" })).rejects.toBeInstanceOf(
+        UnsupportedVersionError,
+      );
+      const link = toB64(new Uint8Array([...generateSecret(), ...v1]));
+      await expect(decodeLinkPayload(link)).rejects.toBeInstanceOf(UnsupportedVersionError);
+    },
+    ARGON_TIMEOUT,
+  );
 
   it("rejects unknown versions with UnsupportedVersionError", async () => {
     const sealed = await sealPaste(paste(), generateSecret());
@@ -116,28 +155,39 @@ describe("sealPaste / openPaste", () => {
   });
 
   describe("with a password", () => {
-    it("round-trips and requires both the secret and the password", async () => {
-      const secret = generateSecret();
-      const sealed = await sealPaste(paste(), secret, { password: "pw", argon: FAST });
-      expect(await openPaste(sealed, secret, { password: "pw" })).toEqual(paste());
-      await expect(openPaste(sealed, secret, { password: "nope" })).rejects.toBeInstanceOf(
-        WrongPasswordError,
-      );
-      await expect(openPaste(sealed, secret)).rejects.toBeInstanceOf(PasswordRequiredError);
-      await expect(openPaste(sealed, generateSecret(), { password: "pw" })).rejects.toBeInstanceOf(
-        WrongPasswordError,
-      );
-    });
+    it(
+      "round-trips and requires both the secret and the password",
+      async () => {
+        const secret = generateSecret();
+        const sealed = await sealPaste(paste(), secret, { password: "pw" });
+        expect(await openPaste(sealed, secret, { password: "pw" })).toEqual(paste());
+        await expect(openPaste(sealed, secret, { password: "nope" })).rejects.toBeInstanceOf(
+          WrongPasswordError,
+        );
+        await expect(openPaste(sealed, secret)).rejects.toBeInstanceOf(PasswordRequiredError);
+        await expect(
+          openPaste(sealed, generateSecret(), { password: "pw" }),
+        ).rejects.toBeInstanceOf(WrongPasswordError);
+      },
+      ARGON_TIMEOUT,
+    );
 
-    it("refuses absurd argon2 parameters from an untrusted header", async () => {
-      const secret = generateSecret();
-      const sealed = await sealPaste(paste(), secret, { password: "pw", argon: FAST });
-      // header: version, flags, salt(16), memoryKiB u32 BE at offset 18
-      new DataView(sealed.buffer).setUint32(18, 0xffffffff);
-      await expect(openPaste(sealed, secret, { password: "pw" })).rejects.toBeInstanceOf(
-        CorruptPayloadError,
-      );
-    });
+    it(
+      "binds the Argon2 salt: altering it fails like a wrong password",
+      async () => {
+        const secret = generateSecret();
+        const sealed = await sealPaste(paste(), secret, { password: "pw" });
+        expect(sealed.length).toBe((await sealPaste(paste(), secret)).length + 16);
+        for (const i of [2, 17]) {
+          const t = sealed.slice();
+          t[i] = (t[i] ?? 0) ^ 1;
+          await expect(openPaste(t, secret, { password: "pw" })).rejects.toBeInstanceOf(
+            WrongPasswordError,
+          );
+        }
+      },
+      ARGON_TIMEOUT,
+    );
   });
 });
 
@@ -149,14 +199,18 @@ describe("link payload", () => {
     expect(await decodeLinkPayload(payload)).toEqual(p);
   });
 
-  it("supports a password", async () => {
-    const payload = await encodeLinkPayload(paste(), { password: "s3cret", argon: FAST });
-    await expect(decodeLinkPayload(payload)).rejects.toBeInstanceOf(PasswordRequiredError);
-    await expect(decodeLinkPayload(payload, { password: "x" })).rejects.toBeInstanceOf(
-      WrongPasswordError,
-    );
-    expect(await decodeLinkPayload(payload, { password: "s3cret" })).toEqual(paste());
-  });
+  it(
+    "supports a password",
+    async () => {
+      const payload = await encodeLinkPayload(paste(), { password: "s3cret" });
+      await expect(decodeLinkPayload(payload)).rejects.toBeInstanceOf(PasswordRequiredError);
+      await expect(decodeLinkPayload(payload, { password: "x" })).rejects.toBeInstanceOf(
+        WrongPasswordError,
+      );
+      expect(await decodeLinkPayload(payload, { password: "s3cret" })).toEqual(paste());
+    },
+    ARGON_TIMEOUT,
+  );
 
   it("rejects garbage", async () => {
     await expect(decodeLinkPayload("!!!")).rejects.toBeInstanceOf(CorruptPayloadError);
