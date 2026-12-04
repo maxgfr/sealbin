@@ -10,7 +10,9 @@ import {
   hashPassword,
   PASSWORD_COSTS,
   SECRET_BYTES,
+  toHex,
 } from "./crypto";
+import { PASSWORD_VECTORS } from "./testing/vectors";
 
 /** Argon2id at the format costs (64 MiB, 3 passes) takes about a second per derivation. */
 const ARGON_TIMEOUT = 30_000;
@@ -57,6 +59,16 @@ describe("crypto", () => {
       expect(await hashPassword("hunter2", new Uint8Array(16).fill(4))).not.toEqual(h1);
       // Plain Argon2id v1.3: the same key as pqbox's own derivation with explicit costs.
       expect(h1).toEqual(passwordDeriveKey("hunter2", salt, { mCost: 65_536, tCost: 3, pCost: 1 }));
+    },
+    ARGON_TIMEOUT,
+  );
+
+  it(
+    "hashes passwords to the fixed vectors",
+    async () => {
+      for (const v of PASSWORD_VECTORS) {
+        expect(toHex(await hashPassword(v.password, v.salt))).toBe(v.hash);
+      }
     },
     ARGON_TIMEOUT,
   );
