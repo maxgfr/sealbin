@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import preact from "@preact/preset-vite";
 import { defineConfig, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -8,15 +9,19 @@ import { parseRelays } from "./src/core/relayList";
 
 const BASE = "/sealbin/";
 
+/** The key-derivation worker (Argon2id of password pastes), see src/core/kdf.ts. */
+const KDF_WORKER_SRC = "src/core/kdf-worker.ts";
+
 /**
  * Lazy chunks link mode needs offline, beyond the shell: the View and Delete screens (Burn,
  * Unlock and ErrorState come with View), the link codec with pqbox (its WebAssembly does the
- * encryption and the Argon2id of password links), and Shiki's
+ * encryption and the Argon2id of password links), the key-derivation worker, and Shiki's
  * core + JS engine. Grammars and themes stay runtime-cached.
  */
 const OFFLINE_LINK_MODE = [
   /^src\/ui\/screens\/(View|Delete)\.tsx$/,
   /^src\/core\/codec\.ts$/,
+  /^src\/core\/kdf-worker\.ts$/,
   /^node_modules\/pqbox\//,
   /^node_modules\/shiki\/dist\/(core|engine-javascript)\.mjs$/,
 ];
@@ -51,6 +56,38 @@ function chunkClosure(dist: string, patterns: RegExp[]): Set<string> {
 }
 const relays = parseRelays(process.env.SEALBIN_RELAYS);
 
+/**
+ * `virtual:sealbin/kdf-worker`: the URL of the key-derivation worker. The build emits the worker
+ * as one more chunk of the app's own graph (not a separate worker bundle, as `new Worker(new URL())`
+ * would give), so it imports the very pqbox chunk the page uses: one copy of the WebAssembly per
+ * install. `preserveSignature: "strict"` keeps shared code out of the worker's chunk, so the page
+ * never imports it. The dev server serves the module as is.
+ */
+const KDF_WORKER_ID = "virtual:sealbin/kdf-worker";
+const kdfWorker = (): Plugin => {
+  let command: "build" | "serve" = "serve";
+  let base = "/";
+  return {
+    name: "sealbin-kdf-worker",
+    configResolved(config) {
+      command = config.command;
+      base = config.base;
+    },
+    resolveId: (id) => (id === KDF_WORKER_ID ? `\0${KDF_WORKER_ID}` : undefined),
+    load(id) {
+      if (id !== `\0${KDF_WORKER_ID}`) return;
+      if (command === "serve") return `export default ${JSON.stringify(base + KDF_WORKER_SRC)};`;
+      const ref = this.emitFile({
+        type: "chunk",
+        id: fileURLToPath(new URL(KDF_WORKER_SRC, import.meta.url)),
+        name: "kdf-worker",
+        preserveSignature: "strict",
+      });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref};`;
+    },
+  };
+};
+
 /** Build only: the dev server keeps working (HMR needs inline scripts and its own websocket). */
 const securityHeaders = (): Plugin => ({
   name: "sealbin-security-metas",
@@ -71,6 +108,7 @@ export default defineConfig({
   plugins: [
     preact(),
     securityHeaders(),
+    kdfWorker(),
     VitePWA({
       registerType: "autoUpdate",
       // Registered by src/ui/lib/sw.ts, which handles Firefox aborting it on reload.

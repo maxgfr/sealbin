@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { createPaste, ORIGIN } from "./helpers";
+import { createPaste, ORIGIN, unlock, watchKdfWorkers } from "./helpers";
 
 const HOSTILE = [
   "# Hello",
@@ -75,10 +75,19 @@ test("link mode makes no cross-origin request from create to view", async ({ pag
 
 test("no CSP violation across link, Markdown and Nostr flows", async ({ page }) => {
   const violations = await watchCsp(page);
+  const workers = await watchKdfWorkers(page);
 
   const link = await createPaste(page, { content: "# Title\n\nbody text", filename: "a.md" });
   await page.goto(link.shareUrl);
   await expect(page.locator("article.sb-markdown, section.sb-code").first()).toBeVisible();
+
+  // Password pastes: the key-derivation worker and its WebAssembly run under the policy.
+  const locked = await createPaste(page, { content: "locked", password: "correct horse" });
+  await page.goto(locked.shareUrl);
+  await unlock(page, "correct horse");
+  await expect(page.locator("section.sb-code")).toBeVisible();
+  expect(workers.urls).toHaveLength(2);
+  expect(await workers.keys()).toBe(2);
 
   const nostr = await createPaste(page, {
     content: "const relay = true;",
