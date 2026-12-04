@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { codeLines, createPaste } from "./helpers";
+import { codeLines, createPaste, LEGACY_PASSWORD_LINK, unlock, watchKdfWorkers } from "./helpers";
 
 /** Waits until a service worker controls the page (clientsClaim: no reload needed). */
 async function waitForController(page: Page): Promise<void> {
@@ -49,6 +49,26 @@ test("after one visit to home, a fresh link paste and a delete link open offline
 
   await page.goto(deleteUrl ?? "");
   await expect(page.getByRole("heading", { name: "Delete this paste?" })).toBeVisible();
+  await reader.close();
+});
+
+test("after one visit to home, a password link unlocks offline in the key-derivation worker", async ({
+  browser,
+}) => {
+  const reader = await browser.newContext();
+  const page = await reader.newPage();
+  const workers = await watchKdfWorkers(page);
+  await page.goto("./");
+  await waitForController(page);
+  await reader.setOffline(true);
+
+  await page.goto(LEGACY_PASSWORD_LINK.url);
+  await unlock(page, LEGACY_PASSWORD_LINK.password);
+  await expect(page.locator("#sb-view-title")).toHaveText(LEGACY_PASSWORD_LINK.title);
+  expect((await codeLines(page)).join("\n")).toBe(LEGACY_PASSWORD_LINK.content);
+  // Precached with pqbox's chunk: the worker itself loaded and derived the key, no fallback.
+  expect(workers.urls).toHaveLength(1);
+  expect(await workers.keys()).toBe(1);
   await reader.close();
 });
 

@@ -66,6 +66,55 @@ export async function readResult(page: Page): Promise<Created> {
   return { shareUrl, deleteUrl };
 }
 
+/**
+ * A password link paste sealed before the key derivation moved to a worker, by the main-thread
+ * Argon2id: opening it proves the worker derives the very same key (src/core/testing/vectors.ts).
+ */
+export const LEGACY_PASSWORD_LINK = {
+  url: "./#/p/ukOHPp-j8VsTUPgN4bmw7cHdtjDGoUNu4XVKLFwzYW0CAY1pmw8xeDvSRGRVULUQ48xQUUICMQFJ6pb6Fuq9_Kkz-CWyfcKi-AiXljJdX9u3FG_IhAAzY4SPcS9FQ16yY44NV-GRAQ_DFbcuz0e6qEp7qTFeXFVAfPLiTyoscw3Hr60svLgXHLwB4IxNrjDmXLbFNOXWDVS-AUkjXbuIPPNHABiTTQY3XQ-v09t_bYx9kO5tNoRoOaEitOlgFp7Qxv6VAkaQ_rD_anKzkTXU",
+  password: "p\u00e4ssw\u00f6rd \u{1f510}",
+  title: "Before the worker",
+  content: "sealed with the main-thread Argon2id",
+};
+
+export interface KdfWorkers {
+  /** URLs of the key-derivation workers the page started (one per password derivation). */
+  urls: string[];
+  /** How many keys came back from a worker (rather than from the page's own fallback). */
+  keys(): Promise<number>;
+}
+
+/** Watches the key-derivation workers; call before the page's first navigation. */
+export async function watchKdfWorkers(page: Page): Promise<KdfWorkers> {
+  const urls: string[] = [];
+  page.on("worker", (w) => {
+    if (/\/assets\/kdf-worker-[\w-]+\.js$/.test(w.url())) urls.push(w.url());
+  });
+  await page.addInitScript(() => {
+    const scope = window as unknown as { __kdfKeys: number };
+    scope.__kdfKeys = 0;
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", (e: MessageEvent<{ key?: unknown }>) => {
+          if (e.data?.key instanceof Uint8Array) scope.__kdfKeys++;
+        });
+      }
+    };
+  });
+  return {
+    urls,
+    keys: () => page.evaluate(() => (window as unknown as { __kdfKeys: number }).__kdfKeys),
+  };
+}
+
+/** Types the password on the Unlock screen and submits it. */
+export async function unlock(page: Page, password: string): Promise<void> {
+  await page.locator("#sb-unlock-password").fill(password);
+  await page.getByRole("button", { name: "Unlock" }).click();
+}
+
 /** Lines of the highlighted code view, as text. */
 export async function codeLines(page: Page): Promise<string[]> {
   await expect(

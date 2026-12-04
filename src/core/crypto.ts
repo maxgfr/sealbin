@@ -12,21 +12,14 @@
  *
  * Non-burn Nostr pastes are signed by a random `owner key` (see nostr.ts), shown once in the
  * delete link. Passwords go through Argon2id with costs fixed by the format version
- * (`PASSWORD_COSTS`): they are never read from a paste, so a forged one cannot change them. Raising
- * them means a new format version.
+ * (`PASSWORD_COSTS`, argon2.ts): they are never read from a paste, so a forged one cannot change
+ * them. Raising them means a new format version. The derivation runs in a worker (kdf.ts).
  */
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import {
-  decrypt,
-  encrypt,
-  generateKey,
-  hkdfSha256,
-  PqboxError,
-  passwordDeriveKey,
-  passwordGenerateSalt,
-} from "pqbox";
+import { decrypt, encrypt, generateKey, hkdfSha256, PqboxError, passwordGenerateSalt } from "pqbox";
 import { SealbinError } from "./errors";
 import { toHex } from "./hex";
+import { stretchPassword } from "./kdf";
 
 export { toHex };
 
@@ -35,11 +28,7 @@ export const SALT_BYTES = 16;
 /** pqbox AEAD ciphertext overhead: 6-byte header, 24-byte XChaCha20 nonce, 16-byte tag. */
 export const AEAD_OVERHEAD = 46;
 
-/**
- * Argon2id costs of format v2: 64 MiB, 3 passes, 1 lane (pqbox's defaults, written out so a
- * change of defaults in pqbox cannot silently change the format). About a second in a browser.
- */
-export const PASSWORD_COSTS = { mCost: 64 * 1024, tCost: 3, pCost: 1 } as const;
+export { PASSWORD_COSTS } from "./argon2";
 
 export {
   CorruptPayloadError,
@@ -100,9 +89,12 @@ export async function deriveBurnSigner(secret: Uint8Array): Promise<Uint8Array> 
   }
 }
 
-/** Argon2id(password as UTF-8, salt) with the v2 costs, 32 bytes (pqbox `passwordDeriveKey`). */
+/**
+ * Argon2id(password as UTF-8, salt) with the v2 costs, 32 bytes (pqbox `passwordDeriveKey`), in a
+ * Web Worker so the page stays responsive (kdf.ts).
+ */
 export async function hashPassword(password: string, salt: Uint8Array): Promise<Uint8Array> {
-  return passwordDeriveKey(password, salt, { ...PASSWORD_COSTS, length: 32 });
+  return stretchPassword(password, salt);
 }
 
 /** The XChaCha20-Poly1305 key; with a password, IKM = secret ‖ argon2id(password, salt). */

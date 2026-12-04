@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { codeLines, createPaste } from "./helpers";
+import { codeLines, createPaste, LEGACY_PASSWORD_LINK, unlock, watchKdfWorkers } from "./helpers";
 
 const SOURCE = 'fn main() {\n    println!("hello, sealbin");\n}';
 
@@ -28,25 +28,68 @@ test("password-protected link: wrong password is refused, the right one unlocks"
   page,
   browser,
 }) => {
+  const authorWorkers = await watchKdfWorkers(page);
   const { shareUrl } = await createPaste(page, {
     content: "the secret recipe",
     title: "Recipe",
     password: "correct horse",
   });
+  // The password was stretched in the key-derivation worker, not on the page's thread.
+  expect(authorWorkers.urls).toHaveLength(1);
+  expect(await authorWorkers.keys()).toBe(1);
 
   const reader = await browser.newContext();
   const view = await reader.newPage();
+  const readerWorkers = await watchKdfWorkers(view);
   await view.goto(shareUrl);
-  const input = view.locator("#sb-unlock-password");
-  await input.fill("wrong battery");
-  await view.getByRole("button", { name: "Unlock" }).click();
+  await unlock(view, "wrong battery");
   await expect(view.locator("#sb-unlock-error")).toContainText("Wrong password");
 
-  await input.fill("correct horse");
-  await view.getByRole("button", { name: "Unlock" }).click();
+  await unlock(view, "correct horse");
   await expect(view.locator("#sb-view-title")).toHaveText("Recipe");
   expect((await codeLines(view)).join("\n")).toBe("the secret recipe");
+  // One fresh worker per derivation.
+  expect(readerWorkers.urls).toHaveLength(2);
+  expect(await readerWorkers.keys()).toBe(2);
   await reader.close();
+});
+
+test("a password link sealed by the main-thread Argon2id opens with the worker's key", async ({
+  page,
+}) => {
+  const workers = await watchKdfWorkers(page);
+  await page.goto(LEGACY_PASSWORD_LINK.url);
+  await unlock(page, LEGACY_PASSWORD_LINK.password);
+  await expect(page.locator("#sb-view-title")).toHaveText(LEGACY_PASSWORD_LINK.title);
+  expect((await codeLines(page)).join("\n")).toBe(LEGACY_PASSWORD_LINK.content);
+  expect(workers.urls).toHaveLength(1);
+  expect(await workers.keys()).toBe(1);
+});
+
+test("without Web Workers, passwords are stretched on the page and links still open", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // A browser (or policy) that refuses to start workers.
+    window.Worker = class {
+      constructor() {
+        throw new DOMException("Workers are disabled", "SecurityError");
+      }
+    } as unknown as typeof Worker;
+  });
+  const { shareUrl } = await createPaste(page, {
+    content: "no worker needed",
+    title: "Fallback",
+    password: "correct horse",
+  });
+  await page.goto(shareUrl);
+  await unlock(page, "correct horse");
+  await expect(page.locator("#sb-view-title")).toHaveText("Fallback");
+  expect((await codeLines(page)).join("\n")).toBe("no worker needed");
+
+  await page.goto(LEGACY_PASSWORD_LINK.url);
+  await unlock(page, LEGACY_PASSWORD_LINK.password);
+  await expect(page.locator("#sb-view-title")).toHaveText(LEGACY_PASSWORD_LINK.title);
 });
 
 test("link paste expiry is enforced by the reader's clock", async ({ page, browser }) => {
