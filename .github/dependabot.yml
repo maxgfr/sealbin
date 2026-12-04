@@ -12,6 +12,11 @@ updates:
     groups:
       dependencies:
         update-types: ["minor", "patch"]
+    ignore:
+      # Babel 8 is blocked until @preact/preset-vite (peer @babel/core 7.x) and
+      # workbox-build (Babel 7 plugins, used by vite-plugin-pwa) support it.
+      - dependency-name: "@babel/core"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
