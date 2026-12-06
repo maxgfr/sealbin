@@ -29,7 +29,7 @@
     "highlight.js": "11.12.0",
     "marked": "18.4.0",
     "nostr-tools": "2.26.1",
-    "pqbox": "^1.2.0",
+    "pqbox": "^1.2.1",
     "preact": "11.2.0",
     "shiki": "4.6.0",
     "tinykeys": "4.0.1",
@@ -47,5 +47,8 @@
     "vite-plugin-pwa": "2.0.0",
     "vitest": "5.1.2",
     "ws": "8.23.1"
+  },
+  "overrides": {
+    "glob": "14.0.7"
   }
 }
