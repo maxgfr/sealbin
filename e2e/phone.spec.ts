@@ -63,5 +63,21 @@ test("fields are 16px on a touch screen, so focusing one does not zoom the page"
     await expect(page.locator(field), field).toHaveCSS("font-size", "16px");
   }
   expect(await pageWidth(page)).toBeLessThanOrEqual(WIDTH);
+
+  const targets = page.locator(
+    ".sb-button:visible, .sb-select:visible, .sb-input:visible, .sb-segmented__option:visible",
+  );
+  const small = await targets.evaluateAll((els) =>
+    els
+      .map((el) => ({ what: el.id || el.textContent, height: el.getBoundingClientRect().height }))
+      .filter(({ height }) => height < 44),
+  );
+  expect(small).toEqual([]);
+  // The result, and links left behind with their fields.
+  await createPaste(page, { content: WIDE, title: "W".repeat(60), nostr: true });
+  expect(await pageWidth(page)).toBeLessThanOrEqual(WIDTH);
+  await page.getByRole("button", { name: "New paste" }).click();
+  await expect(page.getByText("before copying its links")).toBeVisible();
+  expect(await pageWidth(page)).toBeLessThanOrEqual(WIDTH);
   await phone.close();
 });

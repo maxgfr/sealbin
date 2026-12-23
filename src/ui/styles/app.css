@@ -560,6 +560,7 @@ a {
   border-left: 3px solid var(--sb-color-border-strong);
   background: var(--sb-color-surface);
   font-size: var(--sb-text-sm);
+  overflow-wrap: anywhere;
 }
 
 .sb-notice--error {
@@ -870,6 +871,11 @@ legend.sb-field__label {
 
 /* Touch screens: fields of 16px (iOS zooms the page into smaller ones), targets of 44px. */
 @media (pointer: coarse) {
+  /* The rem is 14px elsewhere (`html` above): here 1rem has to be the 16px it is meant to be. */
+  html {
+    font-size: 100%;
+  }
+
   .sb-input,
   .sb-select,
   .sb-editor {
