@@ -1,8 +1,8 @@
 /**
  * The one automatic reload after a deploy: a sessionStorage flag set before it, cleared when a
- * screen loads. sessionStorage belongs to the origin, shared by every maxgfr.github.io site opened
- * in the tab, so the key carries the app's name, and a full one must not turn into a reload loop:
- * no flag stored, no automatic reload.
+ * screen loads. sessionStorage belongs to the origin, which the site shared with every other
+ * maxgfr.github.io site before it had its own domain, so the key carries the app's name, and a full
+ * one must not turn into a reload loop: no flag stored, no automatic reload.
  */
 export const RELOADED_KEY = "sealbin:reloaded-for-update";
 /** The flag's name before it was namespaced: still sealbin's own, removed with the new one. */

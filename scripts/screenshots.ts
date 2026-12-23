@@ -16,7 +16,7 @@ import { startTestRelay } from "../src/core/testing/relay";
 
 const RELAY_PORT = 4175;
 const PREVIEW_PORT = 4180;
-const BASE = `http://127.0.0.1:${PREVIEW_PORT}/sealbin/`;
+const BASE = `http://127.0.0.1:${PREVIEW_PORT}/`;
 const OUT = "docs/screenshots";
 
 const SAMPLE = `import { readFile } from "node:fs/promises";

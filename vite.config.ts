@@ -7,7 +7,8 @@ import { initialFiles } from "./scripts/check-size";
 import { securityMetas } from "./scripts/csp";
 import { parseRelays } from "./src/core/relayList";
 
-const BASE = "/sealbin/";
+/** The site has its own domain (https://sealbin.maxgfr.fr/): it is served from the root. */
+const BASE = "/";
 
 /** The key-derivation worker (Argon2id of password pastes), see src/core/kdf.ts. */
 const KDF_WORKER_SRC = "src/core/kdf-worker.ts";
@@ -146,7 +147,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         // App shell (html, css, fonts, icons, entry JS closure with CodeMirror) + link mode offline.
         globPatterns: ["**/*.{html,css,woff2,svg,webmanifest}", "**/*.js"],
-        globIgnores: ["sw.js", "workbox-*.js"],
+        // move.html copies the data of the old address: a page of its own, always from the network.
+        globIgnores: ["sw.js", "workbox-*.js", "move.html"],
         manifestTransforms: [
           (entries) => {
             const shell = new Set([
@@ -158,11 +160,11 @@ export default defineConfig({
           },
         ],
         navigateFallback: `${BASE}index.html`,
+        navigateFallbackDenylist: [/^\/move\.html/],
         runtimeCaching: [
           {
             // Lazy chunks (Shiki grammars/themes, highlight.js, marked, nostr-tools, ...), same origin only.
-            urlPattern: ({ url, sameOrigin }) =>
-              sameOrigin && url.pathname.startsWith("/sealbin/assets/"),
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/assets/"),
             handler: "CacheFirst",
             options: {
               cacheName: "sealbin-lazy-chunks",

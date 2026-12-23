@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseRoute, type Route, serializeRoute } from "../core/link";
 import { baseUrl, navigate, route, routeKey, routeUrl, startRouter, visit } from "./routes";
 
-const loc = { origin: "https://maxgfr.github.io", pathname: "/sealbin/" };
+const loc = { origin: "https://sealbin.maxgfr.fr", pathname: "/" };
 
 /** Minimal window stand-in: a hash, a history and hashchange listeners. */
 function fakeWindow(hash = "") {
@@ -40,14 +40,14 @@ function fakeWindow(hash = "") {
 }
 
 describe("URL helpers", () => {
-  it("builds absolute URLs under the base path", () => {
-    expect(baseUrl(loc)).toBe("https://maxgfr.github.io/sealbin/");
+  it("builds absolute URLs from the site's address", () => {
+    expect(baseUrl(loc)).toBe("https://sealbin.maxgfr.fr/");
     expect(routeUrl({ kind: "link", payload: "abc", password: true }, loc)).toBe(
-      "https://maxgfr.github.io/sealbin/#/p/abc",
+      "https://sealbin.maxgfr.fr/#/p/abc",
     );
     const secret = new Uint8Array(32).fill(1);
     const url = routeUrl({ kind: "nostr", secret }, loc);
-    expect(url.startsWith("https://maxgfr.github.io/sealbin/#/n/")).toBe(true);
+    expect(url.startsWith("https://sealbin.maxgfr.fr/#/n/")).toBe(true);
     expect(parseRoute(new URL(url).hash)).toEqual({ kind: "nostr", secret });
   });
 

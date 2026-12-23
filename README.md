@@ -2,7 +2,7 @@
 
 An end-to-end encrypted pastebin that runs entirely in your browser. There is no server: the paste is compressed and encrypted before it leaves the page, and the key lives in the part of the link after `#`, which browsers never send.
 
-**Live:** https://maxgfr.github.io/sealbin/
+**Live:** https://sealbin.maxgfr.fr/
 
 | Compose                                  | View (light)                                          | View (dark)                                         | Burn after reading                               |
 | ---------------------------------------- | ----------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------ |
@@ -53,7 +53,7 @@ If you need guaranteed deletion and control over storage, run wastebin. If you w
 
 ## Trust model
 
-In short: the JavaScript served from `maxgfr.github.io/sealbin/` is the trust anchor. Encryption protects pastes from relays and from anyone who sees stored data, not from a tampered copy of the app. Anyone holding the full link can read the paste. Relay expiry and deletion are requests that honest relays follow and others may ignore. The page ships a strict Content Security Policy and makes no requests other than to the configured relays.
+In short: the JavaScript served from `sealbin.maxgfr.fr` is the trust anchor. Encryption protects pastes from relays and from anyone who sees stored data, not from a tampered copy of the app. Anyone holding the full link can read the paste. Relay expiry and deletion are requests that honest relays follow and others may ignore. The page ships a strict Content Security Policy and makes no requests other than to the configured relays.
 
 Read [SECURITY.md](SECURITY.md) for the full model and its limits.
 

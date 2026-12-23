@@ -98,7 +98,7 @@ describe("estimates", () => {
     };
     const payload = await encodeLinkPayload(paste);
     const compressed = await deflatedSize(JSON.stringify(paste));
-    const base = "https://maxgfr.github.io/sealbin/";
+    const base = "https://sealbin.maxgfr.fr/";
     expect(linkLength(base.length, sealedBytes(compressed, false))).toBe(
       `${base}#/l/${payload}`.length,
     );

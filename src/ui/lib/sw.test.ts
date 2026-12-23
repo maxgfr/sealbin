@@ -15,22 +15,22 @@ describe("registerServiceWorker", () => {
           return Promise.resolve({});
         },
       },
-      "/sealbin/",
+      "/",
     );
-    expect(calls).toEqual([["/sealbin/sw.js", { scope: "/sealbin/" }]]);
+    expect(calls).toEqual([["/sw.js", { scope: "/" }]]);
   });
 
   it("settles when the browser aborts the registration (Firefox, page unloading)", async () => {
     const aborted = new DOMException("The operation was aborted.", "AbortError");
     await expect(
-      registerServiceWorker(container(Promise.reject(aborted)), "/sealbin/"),
+      registerServiceWorker(container(Promise.reject(aborted)), "/"),
     ).resolves.toBeUndefined();
   });
 
   it("still reports any other failure", async () => {
     const broken = new TypeError("bad script");
-    await expect(
-      registerServiceWorker(container(Promise.reject(broken)), "/sealbin/"),
-    ).rejects.toBe(broken);
+    await expect(registerServiceWorker(container(Promise.reject(broken)), "/")).rejects.toBe(
+      broken,
+    );
   });
 });

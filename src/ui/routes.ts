@@ -1,8 +1,8 @@
 /**
  * UI routing over the hash formats of `core/link.ts`.
  * `route` holds the parsed current hash; `startRouter` keeps it in sync with `hashchange`.
- * Share and delete URLs are built from the page's origin + pathname, so they work under the
- * Pages base path (`/sealbin/`) and in dev alike.
+ * Share and delete URLs are built from the page's origin + pathname, so they work on the
+ * site's own domain, under any other base path and in dev alike.
  */
 import { signal } from "@preact/signals";
 import { parseRoute, type Route, serializeRoute } from "../core/link";
@@ -85,7 +85,7 @@ export function baseUrl(loc: LocationLike): string {
   return `${loc.origin}${loc.pathname}`;
 }
 
-/** Absolute URL for a route, e.g. a share link `https://…/sealbin/#/n/…`. */
+/** Absolute URL for a route, e.g. a share link `https://sealbin.maxgfr.fr/#/n/…`. */
 export function routeUrl(to: Route, loc: LocationLike): string {
   return `${baseUrl(loc)}${serializeRoute(to)}`;
 }
