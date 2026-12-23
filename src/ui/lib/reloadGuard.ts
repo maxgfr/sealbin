@@ -10,12 +10,10 @@ const OLD_RELOADED_KEY = "sb-reloaded-for-update";
 
 type FlagStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-function session(): FlagStorage {
-  return globalThis.sessionStorage;
-}
-
-export function reloadedOnce(storage: FlagStorage = session()): boolean {
+export function reloadedOnce(given?: FlagStorage): boolean {
   try {
+    // Inside the try: with site data blocked, even naming sessionStorage throws.
+    const storage = given ?? globalThis.sessionStorage;
     return storage.getItem(RELOADED_KEY) !== null || storage.getItem(OLD_RELOADED_KEY) !== null;
   } catch {
     // Storage blocked: never auto-reload, since the loop guard could not hold.
@@ -24,8 +22,9 @@ export function reloadedOnce(storage: FlagStorage = session()): boolean {
 }
 
 /** Sets or clears the flag; false when it could not be set (storage blocked or full). */
-export function setReloaded(on: boolean, storage: FlagStorage = session()): boolean {
+export function setReloaded(on: boolean, given?: FlagStorage): boolean {
   try {
+    const storage = given ?? globalThis.sessionStorage;
     if (on) {
       storage.setItem(RELOADED_KEY, "1");
     } else {

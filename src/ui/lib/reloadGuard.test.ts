@@ -41,6 +41,24 @@ describe("reload guard", () => {
     expect(reloadedOnce(s)).toBe(false);
   });
 
+  it("does not throw when the browser refuses access to sessionStorage itself", () => {
+    const own = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      get: () => {
+        throw new DOMException("blocked", "SecurityError");
+      },
+    });
+    try {
+      expect(reloadedOnce()).toBe(true);
+      expect(setReloaded(true)).toBe(false);
+      expect(setReloaded(false)).toBe(false);
+    } finally {
+      if (own) Object.defineProperty(globalThis, "sessionStorage", own);
+      else Reflect.deleteProperty(globalThis, "sessionStorage");
+    }
+  });
+
   it("treats a storage that refuses reads as already reloaded", () => {
     const s = memory();
     s.getItem = () => {

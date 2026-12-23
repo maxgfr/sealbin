@@ -27,6 +27,24 @@ test("switching the theme and reloading a link paste raises no page error", asyn
   await reader.close();
 });
 
+test("a paste opens in a browser that refuses all storage", async ({ page, browser }) => {
+  const { shareUrl } = await createPaste(page, { content: "no storage needed" });
+  const reader = await browser.newContext();
+  const view = await reader.newPage();
+  await view.addInitScript(() => {
+    for (const name of ["localStorage", "sessionStorage"]) {
+      Object.defineProperty(window, name, {
+        get: () => {
+          throw new DOMException("blocked", "SecurityError");
+        },
+      });
+    }
+  });
+  await view.goto(shareUrl);
+  expect((await codeLines(view)).join("\n")).toBe("no storage needed");
+  await reader.close();
+});
+
 /** Collects CSP violations (console reports and `securitypolicyviolation` events) for a page. */
 async function watchCsp(page: Page): Promise<string[]> {
   const violations: string[] = [];
