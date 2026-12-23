@@ -11,15 +11,7 @@ import { defaultKeybindingsHandlerIgnore, tinykeys } from "tinykeys";
 import { navigate } from "../routes";
 
 export type ActionId =
-  | "raw"
-  | "copyLink"
-  | "copyContent"
-  | "download"
-  | "fork"
-  | "qr"
-  | "markdown"
-  | "wrap"
-  | "create";
+  "raw" | "copyLink" | "copyContent" | "download" | "fork" | "qr" | "markdown" | "wrap" | "create";
 
 /**
  * macOS, iOS and iPadOS, where `$mod` is Command. Same test as tinykeys (`navigator.platform`),

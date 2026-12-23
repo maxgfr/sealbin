@@ -100,6 +100,17 @@ const securityHeaders = (): Plugin => ({
 
 export default defineConfig({
   base: BASE,
+  // CodeMirror compares facets and highlighters by identity: with two copies of a package in the
+  // tree, the editor's extensions register on the wrong one and the code loses its colours.
+  resolve: {
+    dedupe: [
+      "@codemirror/language",
+      "@codemirror/state",
+      "@codemirror/view",
+      "@lezer/common",
+      "@lezer/highlight",
+    ],
+  },
   build: {
     manifest: true,
     // Fonts stay files: CSP `font-src 'self'` blocks data: URIs.
