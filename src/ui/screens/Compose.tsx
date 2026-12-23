@@ -354,7 +354,6 @@ export function Compose() {
 
   function showQr() {
     qrOpen.value = true;
-    mark({ shared: true });
   }
 
   async function openFile(file: File) {
@@ -542,6 +541,7 @@ export function Compose() {
         <QrDialog
           url={shareUrl}
           open={qrOpen.value && fitsQr(shareUrl)}
+          onDrawn={() => mark({ shared: true })}
           onClose={() => {
             qrOpen.value = false;
           }}

@@ -138,6 +138,29 @@ test("closing after a link paste asks until the link is copied", async ({ page }
   expect(await asksBeforeLeaving(page)).toBe(false);
 });
 
+test("a QR code that could not be drawn does not count as sharing the link", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  const page = await context.newPage();
+  await createPaste(page, { content: "only in the link" });
+  await page.route(/\/assets\/[^/]+\.js$/, (r) => r.abort());
+  await page.getByRole("button", { name: "QR code" }).click();
+  await expect(page.getByText("The QR code could not be drawn")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  expect(await asksBeforeLeaving(page)).toBe(true);
+  await page.getByRole("button", { name: "New paste" }).click();
+  await expect(page.getByText("You left “Untitled paste” before copying its link.")).toBeVisible();
+
+  // Drawn, it does.
+  const online = await context.newPage();
+  await createPaste(online, { content: "shown as a code" });
+  await online.getByRole("button", { name: "QR code" }).click();
+  await expect(online.getByRole("img", { name: "QR code of the link" })).toBeVisible();
+  expect(await asksBeforeLeaving(online)).toBe(false);
+  await context.close();
+});
+
 test("a copy the browser refuses is not said to be done", async ({ page }) => {
   await fakeClipboard(page, false);
   await createPaste(page, { content: "only in the link" });

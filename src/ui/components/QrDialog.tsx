@@ -23,10 +23,13 @@ export function QrDialog({
   url,
   open,
   onClose,
+  onDrawn,
 }: {
   url: string;
   open: boolean;
   onClose: () => void;
+  /** The code is on screen: only then can the link have left the page. */
+  onDrawn?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [qr, setQr] = useState<{ size: number; path: string } | null>(null);
@@ -43,11 +46,13 @@ export function QrDialog({
   useEffect(() => {
     if (!open || !fits) return;
     let live = true;
+    setFailed(null);
     import("uqr").then(
       ({ encode }) => {
         if (!live) return;
         const { size, data } = encode(url, { ecc: "L" });
         setQr({ size, path: modulesPath(data) });
+        onDrawn?.();
       },
       (err: unknown) => live && setFailed(err instanceof Error ? err.message : String(err)),
     );
