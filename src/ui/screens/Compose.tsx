@@ -15,6 +15,7 @@ import { CREATE_ARIA_KEYS, CREATE_KEY, useShortcutActions } from "../components/
 import { SizeMeter } from "../components/SizeMeter";
 import { toast } from "../components/Toast";
 import { copyText } from "../lib/clipboard";
+import { partOf } from "../lib/deletion";
 import { composeDraft, takeDraft } from "../lib/draft";
 import { describeError } from "../lib/errors";
 import {
@@ -44,8 +45,10 @@ interface Result {
   deleteCopied: boolean;
   /** Nostr only. Shown once: it is not recoverable afterwards. */
   deleteUrl: string | null;
-  /** Short links only: what "Delete now" needs. Null once deleted. */
+  /** Short links only: what "Delete now" needs. Null once deleted from every relay. */
   owner: { ownerKey: Uint8Array; nostrId: string; eventId: string; createdAt: number } | null;
+  /** "2 of 5 relays" after a deletion that only some accepted. */
+  deletedOn?: string;
   mode: Mode;
   burn: boolean;
 }
@@ -401,16 +404,17 @@ export function Compose() {
     const name = () => (onDisplay() ? "the paste" : `“${paste.name}”`);
     try {
       const { deletePaste } = await import("../../core/nostr");
-      await deletePaste(owner.ownerKey, owner.nostrId, {
+      const deletion = await deletePaste(owner.ownerKey, owner.nostrId, {
         eventId: owner.eventId,
         createdAt: owner.createdAt,
       });
+      const on = partOf(deletion);
       if (result.value && onDisplay()) {
-        result.value = { ...result.value, owner: null };
-        toast("Paste deleted");
+        result.value = on ? { ...result.value, deletedOn: on } : { ...result.value, owner: null };
+        toast(on ? `Deleted from ${on} only` : "Paste deleted");
       } else {
-        forgetLinks(paste);
-        toast(`${name()} deleted`);
+        if (!on) forgetLinks(paste);
+        toast(on ? `${name()} deleted from ${on} only` : `${name()} deleted`);
       }
     } catch (err) {
       const { title: what, body } = describeError(err);
@@ -421,7 +425,7 @@ export function Compose() {
   }
 
   if (result.value) {
-    const { shareUrl, deleteUrl, owner } = result.value;
+    const { shareUrl, deleteUrl, owner, deletedOn } = result.value;
     const kind = result.value.mode;
     const burned = result.value.burn;
     return (
@@ -499,8 +503,10 @@ export function Compose() {
                   Copy delete link
                 </button>
               </div>
-              <p class="sb-notice sb-notice--warning">
-                Shown once. Keep it to delete the paste before it expires.
+              <p class="sb-notice sb-notice--warning" role="status">
+                {deletedOn
+                  ? `Only ${deletedOn} accepted the deletion: the share link may still open the paste from the others. Try again, or keep the delete link to do it later.`
+                  : "Shown once. Keep it to delete the paste before it expires."}
               </p>
               <div class="sb-toolbar__group">
                 <button

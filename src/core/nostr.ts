@@ -393,7 +393,7 @@ export async function deletePaste(
   ownerKey: Uint8Array,
   nostrId: string,
   opts: DeleteOptions = {},
-): Promise<{ acceptedBy: string[] }> {
+): Promise<{ acceptedBy: string[]; asked: number }> {
   const pubkey = getPublicKey(ownerKey);
   // Never older than the paste, even when this device's clock runs behind the author's: relays
   // keep the newest event of a `d` tag and would drop an older tombstone.
@@ -444,7 +444,7 @@ export async function deletePaste(
       cause: results.map((r) => (r.status === "rejected" ? r.reason : null)),
     });
   }
-  return { acceptedBy: [...accepted] };
+  return { acceptedBy: [...accepted], asked: (opts.relays ?? RELAYS).length };
 }
 
 /** Burn after reading: the reader deletes the paste with the key derived from the secret. */
@@ -452,7 +452,7 @@ export async function burnPaste(
   secret: Uint8Array,
   eventId: string,
   opts: NostrOptions & { createdAt?: number; chunks?: number } = {},
-): Promise<{ acceptedBy: string[] }> {
+): Promise<{ acceptedBy: string[]; asked: number }> {
   return deletePaste(await deriveBurnSigner(secret), await deriveNostrId(secret), {
     ...opts,
     eventId,

@@ -6,7 +6,7 @@
  * decrypted but shown only after "Reveal"; then it is burned on the relays and the secret is
  * dropped from the URL, while the plaintext stays on screen. Reveal fetches again first: another
  * reader may have burned it since this tab loaded it. The paste is said to be destroyed only once
- * a relay has accepted it; until then the reader can ask again.
+ * every relay has accepted it; until then the reader can ask again.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Paste } from "../../core/codec";
@@ -19,6 +19,7 @@ import { useShortcutActions } from "../components/Shortcuts";
 import { toast } from "../components/Toast";
 import { Toolbar } from "../components/Toolbar";
 import { copyText } from "../lib/clipboard";
+import { partOf } from "../lib/deletion";
 import { downloadName, openRaw, saveText } from "../lib/download";
 import { composeDraft } from "../lib/draft";
 import { describeError } from "../lib/errors";
@@ -44,8 +45,11 @@ interface Loaded {
 /** How often an open paste checks whether it has expired. */
 const EXPIRY_CHECK_MS = 30_000;
 
-/** How far the destruction of a revealed burn paste got; null for any other paste. */
-type Burned = "asking" | "destroyed" | "refused" | null;
+/**
+ * How far the destruction of a revealed burn paste got; null for any other paste. `on` counts the
+ * relays when only some accepted it.
+ */
+type Burned = { s: "asking" | "destroyed" | "refused" } | { s: "partly"; on: string } | null;
 
 type State =
   | { s: "loading" }
@@ -133,19 +137,28 @@ export function View({ route }: { route: ViewRoute }) {
   /** Asks the relays to destroy a revealed paste, and shows what they answered. */
   function destroy(loaded: Loaded) {
     if (route.kind !== "nostr" || !loaded.event) return;
-    setState({ s: "ready", loaded, burned: "asking" });
+    setState({ s: "ready", loaded, burned: { s: "asking" } });
     const { secret } = route;
     const { id, createdAt, chunks } = loaded.event;
     import("../../core/nostr")
       .then(({ burnPaste }) => burnPaste(secret, id, { createdAt, chunks }))
       .then(
-        () => {
-          setState({ s: "ready", loaded, burned: "destroyed" });
-          toast("Destroyed on the relays. The link no longer works.");
+        (deletion) => {
+          const on = partOf(deletion);
+          setState({ s: "ready", loaded, burned: on ? { s: "partly", on } : { s: "destroyed" } });
+          toast(
+            on
+              ? `Destroyed on ${on}. The link may still work.`
+              : "Destroyed on the relays. The link no longer works.",
+          );
         },
         (err: unknown) => {
           console.warn("sealbin: the paste could not be destroyed", err);
-          setState({ s: "ready", loaded, burned: "refused" });
+          setState({ s: "ready", loaded, burned: { s: "refused" } });
+          // Left meanwhile: this screen cannot say it any more.
+          if (!mounted.current) {
+            toast("No relay confirmed: the burned paste may not be destroyed.", "error");
+          }
         },
       );
   }
@@ -225,7 +238,7 @@ function PasteView({
   // A burned paste is nowhere else: ask before leaving it uncopied, or before the relays answer.
   // A download does not settle it: the browser does not tell whether the file was saved.
   const lastCopy = burned !== null && !copied;
-  useHold(lastCopy || burned === "asking");
+  useHold(lastCopy || burned?.s === "asking");
   useEffect(() => {
     if (!lastCopy) return;
     leaveQuestion.value = downloaded
@@ -316,7 +329,9 @@ function PasteView({
           <span class="sb-badge sb-badge--seal">Encrypted</span>
           {burned ? (
             <span class="sb-badge sb-badge--warning">
-              {burned === "destroyed" ? "Burned after reading" : "Burn after reading"}
+              {burned.s === "destroyed" || burned.s === "partly"
+                ? "Burned after reading"
+                : "Burn after reading"}
             </span>
           ) : paste.expiresAt !== null ? (
             <span class="sb-badge sb-badge--warning" title={new Date(paste.expiresAt).toString()}>
@@ -330,17 +345,19 @@ function PasteView({
       </div>
       {burned && (
         <div class="sb-notice sb-notice--warning" role="status">
-          {burned === "destroyed"
+          {burned.s === "destroyed"
             ? "This paste is destroyed and its link no longer works. Copy or download it now: it is gone once you leave this page."
-            : burned === "asking"
-              ? "Asking the relays to destroy this paste. Keep this page open until they answer."
-              : "No relay confirmed: this paste may not be destroyed, and its link may still open it. Check your connection, then try again before you leave this page."}
+            : burned.s === "partly"
+              ? `Only ${burned.on} accepted to destroy this paste: its link may still open it from the others. Copy or download it now, and try the others again before you leave this page.`
+              : burned.s === "asking"
+                ? "Asking the relays to destroy this paste. Keep this page open until they answer."
+                : "No relay confirmed: this paste may not be destroyed, and its link may still open it. Check your connection, then try again before you leave this page."}
         </div>
       )}
-      {burned === "refused" && (
+      {(burned?.s === "refused" || burned?.s === "partly") && (
         <div class="sb-toolbar__group">
           <button type="button" class="sb-button sb-button--danger" onClick={onDestroy}>
-            Destroy it now
+            {burned.s === "partly" ? "Try the other relays again" : "Destroy it now"}
           </button>
         </div>
       )}

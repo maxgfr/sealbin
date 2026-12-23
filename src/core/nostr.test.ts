@@ -532,6 +532,16 @@ describe("nostr store tombstones (mocked pool)", () => {
     expect((await fetchPaste(res.secret, opts(pool))).paste.content).toBe("genuine");
   });
 
+  it("says how many relays were asked, for a deletion that only some accepted", async () => {
+    const pool = new FakePool();
+    const res = await publishPaste(paste({ burn: true }), opts(pool));
+    const partial = new FakePool(new Set(RELAYS), new Set(["wss://a.example"]));
+    const { eventId, createdAt } = res;
+    expect(
+      await burnPaste(res.secret, eventId, { ...opts(partial), createdAt, chunks: 1 }),
+    ).toEqual({ acceptedBy: ["wss://a.example"], asked: 2 });
+  });
+
   it("succeeds when only one of the two events is accepted, fails when none is", async () => {
     const pool = new FakePool();
     const res = await publishPaste(paste(), opts(pool));
