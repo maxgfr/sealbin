@@ -215,22 +215,26 @@ function PasteView({
   const isMarkdown = paste.lang === "markdown";
   const [rendered, setRendered] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusTitle) title.current?.focus({ preventScroll: true });
   }, []);
 
   // A burned paste is nowhere else: ask before leaving it uncopied, or before the relays answer.
-  const lastCopy = burned !== null && !saved;
+  // A download does not settle it: the browser does not tell whether the file was saved.
+  const lastCopy = burned !== null && !copied;
   useHold(lastCopy || burned === "asking");
   useEffect(() => {
     if (!lastCopy) return;
-    leaveQuestion.value = "This paste exists only on this page now. Leave without copying it?";
+    leaveQuestion.value = downloaded
+      ? "This paste exists only on this page and in the file, if it was saved. Leave now?"
+      : "This paste exists only on this page now. Leave without copying it?";
     return () => {
       leaveQuestion.value = null;
     };
-  }, [lastCopy]);
+  }, [lastCopy, downloaded]);
   const shareUrl = burned ? null : routeUrl(route, location);
   const canQr = shareUrl !== null && fitsQr(shareUrl);
   // Re-render on a timer so the badge counts down, and leave once the paste expires. A burned
@@ -253,7 +257,7 @@ function PasteView({
       if (isMarkdown) setRendered((r) => !r);
     },
     copyContent: async () => {
-      if (await copyText(paste.content, "Content")) setSaved(true);
+      if (await copyText(paste.content, "Content")) setCopied(true);
     },
     copyLink: () => {
       if (shareUrl) void copyText(shareUrl, "Link");
@@ -264,7 +268,7 @@ function PasteView({
     raw: () => openRaw(paste.content),
     download: () => {
       saveText(paste.content, downloadName(paste));
-      setSaved(true);
+      setDownloaded(true);
     },
     fork: () => {
       if (

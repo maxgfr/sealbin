@@ -275,6 +275,32 @@ test("burn: the last copy of the text is not left without asking", async ({ page
   await reader.close();
 });
 
+test("burn: a download that may not have been saved does not end the warning", async ({
+  page,
+  browser,
+}) => {
+  const { shareUrl } = await createPaste(page, { content: "last copy", burn: true });
+  const reader = await browser.newContext();
+  const view = await reader.newPage();
+  await view.goto(shareUrl);
+  await view.getByRole("button", { name: "Reveal and destroy" }).click();
+  await expect(view.getByText("This paste is destroyed")).toBeVisible({ timeout: 15_000 });
+  const [download] = await Promise.all([view.waitForEvent("download"), view.keyboard.press("d")]);
+  await download.cancel();
+  expect(await asksBeforeLeaving(view)).toBe(true);
+
+  const [dialog] = await Promise.all([
+    view.waitForEvent("dialog").then(async (d) => {
+      await d.dismiss();
+      return d;
+    }),
+    view.keyboard.press("n"),
+  ]);
+  expect(dialog.message()).toContain("if it was saved");
+  await expect(view.locator("section.sb-code")).toBeVisible();
+  await reader.close();
+});
+
 test("burn: a fork of the last copy is not lost on reload", async ({ page, browser }) => {
   const { shareUrl } = await createPaste(page, { content: "only here now", burn: true });
   const reader = await browser.newContext();
