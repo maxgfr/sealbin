@@ -12,8 +12,13 @@ export function ErrorState({
   onPassword?: () => void;
 }) {
   const { title, body, action } = describeError(error);
-  const handler =
-    action.kind === "retry" ? onRetry : action.kind === "password" ? onPassword : undefined;
+  const handlers = {
+    retry: onRetry,
+    password: onPassword,
+    reload: () => location.reload(),
+    home: undefined,
+  };
+  const handler = handlers[action.kind];
   return (
     <section
       class="sb-interstitial sb-interstitial--error"

@@ -19,6 +19,7 @@ import {
   chunkId,
   deletePaste,
   fetchPaste,
+  IncompleteAnswerError,
   MAX_CHUNKS,
   NotFoundError,
   PASTE_KIND,
@@ -200,6 +201,17 @@ describe("nostr store (mocked pool)", () => {
     );
   });
 
+  it("does not call a paste gone when a relay stayed silent", async () => {
+    const res = await publishPaste(paste(), opts(new FakePool()));
+    const oneDown = new FakePool(new Set([RELAYS[0] ?? ""]));
+    await expect(fetchPaste(res.secret, opts(oneDown))).rejects.toBeInstanceOf(
+      IncompleteAnswerError,
+    );
+    const allUp = await fetchPaste(res.secret, opts(new FakePool())).catch((e: unknown) => e);
+    expect(allUp).toBeInstanceOf(NotFoundError);
+    expect(allUp).not.toBeInstanceOf(IncompleteAnswerError);
+  });
+
   it("rejects expired pastes client-side", async () => {
     const pool = new FakePool();
     const res = await publishPaste(paste({ expiresAt: Date.now() + 1000 }), opts(pool));
@@ -325,6 +337,29 @@ describe("chunked pastes (mocked pool)", () => {
     expect((err as Error).message).toMatch(/missing/);
   });
 
+  it("asks again for the chunks a slow connection did not bring in time", async () => {
+    const pool = new FakePool();
+    const content = noise(500_000);
+    const res = await publishPaste(paste({ content }), opts(pool));
+    let rounds = 0;
+    const slow: PoolLike = {
+      publish: (relays, event) => pool.publish(relays, event),
+      ensureRelay: (url) => pool.ensureRelay(url),
+      // Each query is cut off after one event.
+      querySync: async (relays, filter) => {
+        rounds++;
+        return unique(await pool.querySync(relays, filter)).slice(0, 1);
+      },
+    };
+    const got = await fetchPaste(res.secret, opts(slow));
+    expect(got.paste.content).toBe(content);
+    expect(rounds).toBe(got.chunks);
+
+    // A chunk that never comes ends the rounds.
+    pool.published = pool.published.filter((e) => dTag(e) !== chunkId(res.nostrId, 2));
+    await expect(fetchPaste(res.secret, opts(slow))).rejects.toBeInstanceOf(IncompleteAnswerError);
+  });
+
   it("ignores chunks forged by another pubkey", async () => {
     const pool = new FakePool();
     const content = noise(300_000);
@@ -438,6 +473,26 @@ describe("nostr store tombstones (mocked pool)", () => {
     await deletePaste(res.ownerKey, res.nostrId, { ...opts(pool), createdAt });
     const tomb = pool.published.find((e) => e.kind === PASTE_KIND && e.content === "");
     expect(tomb?.created_at).toBeGreaterThan(createdAt);
+  });
+
+  it("deletes with the delete link when this device's clock runs behind the author's", async () => {
+    const pool = new FakePool();
+    const res = await publishPaste(paste(), opts(pool));
+    const genuine = pool.published[0];
+    if (!genuine) throw new Error("not published");
+    const ahead = genuine.created_at + 3600;
+    pool.published = [
+      finalizeEvent(
+        { kind: PASTE_KIND, tags: genuine.tags, content: genuine.content, created_at: ahead },
+        res.ownerKey,
+      ),
+    ];
+    // The delete link holds no date: only the relays know it.
+    await deletePaste(res.ownerKey, res.nostrId, opts(pool));
+    const tomb = pool.published.find((e) => e.kind === PASTE_KIND && e.content === "");
+    const del = pool.published.find((e) => e.kind === 5);
+    expect(tomb?.created_at).toBeGreaterThan(ahead);
+    expect(del?.created_at).toBeGreaterThanOrEqual(ahead);
   });
 
   it("burns with a tombstone and a kind-5 event signed by the burn signer", async () => {

@@ -45,8 +45,27 @@ function parseLines(suffix: string): LineRange | null {
   return { start: Math.min(a, b), end: Math.max(a, b) };
 }
 
+/**
+ * Undoes what chat and mail apps do to a link: the spaces of a wrapped line and invisible
+ * characters (percent-encoded once in the URL), "&amp;", punctuation glued to the end. None of
+ * them is a base64url character, so an intact link is returned as is.
+ */
+function repair(path: string): string {
+  let text = path;
+  if (text.includes("%")) {
+    try {
+      text = decodeURIComponent(text);
+    } catch {
+      // Not percent-encoding: the route patterns below decide.
+    }
+    text = text.replace(/[\s\u00ad\u200b-\u200d\u2060\ufeff]/g, "");
+  }
+  text = text.replaceAll("&amp;", "&");
+  return /^\/[lpnd]\/./.test(text) ? text.replace(/[^A-Za-z0-9_-]+$/, "") : text;
+}
+
 export function parseRoute(hash: string): Route {
-  const path = hash.startsWith("#") ? hash.slice(1) : hash;
+  const path = repair(hash.startsWith("#") ? hash.slice(1) : hash);
   if (path === "" || path === "/") return { kind: "home" };
   const m = /^\/([lpnd])\/([^&/]+)(?:&(.*))?$/.exec(path);
   if (!m?.[1] || !m[2]) return NOT_FOUND;

@@ -52,6 +52,29 @@ describe("parseRoute / serializeRoute", () => {
     expect(parseRoute("#/l/P&L7-3")).toMatchObject({ lines: { start: 3, end: 7 } });
   });
 
+  it("opens a link that a chat or mail app altered", () => {
+    const n = serializeRoute({ kind: "nostr", secret });
+    const half = n.length - 20;
+    for (const altered of [
+      `${n}.`,
+      `${n}),`,
+      `${n}%3E`,
+      `${n}%E2%80%A6`,
+      `${n}%E2%80%8B`,
+      `${n.slice(0, half)}%0D%0A%20${n.slice(half)}`,
+    ]) {
+      expect(parseRoute(altered), altered).toEqual({ kind: "nostr", secret });
+    }
+    for (const altered of ["#/l/P&amp;L3-7", "#/l/P%26L3-7", "#/l/P&L3-7."]) {
+      expect(parseRoute(altered), altered).toEqual({
+        kind: "link",
+        payload: "P",
+        password: false,
+        lines: { start: 3, end: 7 },
+      });
+    }
+  });
+
   it("maps anything unknown or malformed to not-found", () => {
     for (const hash of [
       "#/x/abc",
@@ -65,6 +88,8 @@ describe("parseRoute / serializeRoute", () => {
       "#/l/P&foo",
       "#/l/P/extra",
       "#nonsense",
+      "#/l/%",
+      "#/l/%zz",
     ]) {
       expect(parseRoute(hash), hash).toEqual({ kind: "not-found" });
     }

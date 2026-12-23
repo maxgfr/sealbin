@@ -28,6 +28,7 @@ describe("describeError", () => {
       [
         "CorruptPayloadError",
         "ExpiredError",
+        "IncompleteAnswerError",
         "NotFoundError",
         "PasswordRequiredError",
         "RelaysUnreachableError",
@@ -62,6 +63,20 @@ describe("describeError", () => {
     );
     expect(describeError(new nostr.RelaysUnreachableError("x")).action.kind).toBe("retry");
     expect(describeError(new nostr.NotFoundError("x")).action.kind).toBe("home");
+  });
+
+  it("offers to try again when a relay did not answer, instead of saying the paste is gone", () => {
+    const copy = describeError(new coreErrors.IncompleteAnswerError("x"));
+    expect(copy.action.kind).toBe("retry");
+    expect(copy.title).not.toMatch(/gone/);
+  });
+
+  it.each([
+    "Failed to fetch dynamically imported module: https://x.example/a.js",
+    "error loading dynamically imported module: https://x.example/a.js",
+    "Importing a module script failed.",
+  ])("offers a reload when a code file is missing: %s", (message) => {
+    expect(describeError(new TypeError(message)).action.kind).toBe("reload");
   });
 
   it("falls back for unknown errors", () => {

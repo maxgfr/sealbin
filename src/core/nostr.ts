@@ -51,7 +51,7 @@ import {
   TooLargeError,
   WrongPasswordError,
 } from "./crypto";
-import { NotFoundError, RelaysUnreachableError } from "./errors";
+import { IncompleteAnswerError, NotFoundError, RelaysUnreachableError } from "./errors";
 import { RELAYS } from "./relays";
 
 export const PASTE_KIND = 30078;
@@ -78,7 +78,7 @@ export const MAX_CONTENT_CHARS = MAX_CHUNKS * CHUNK_CHARS;
 const PUBLISH_CONCURRENCY = 3;
 export const DEFAULT_TIMEOUT_MS = 6_000;
 
-export { NotFoundError, RelaysUnreachableError };
+export { IncompleteAnswerError, NotFoundError, RelaysUnreachableError };
 
 /** The subset of nostr-tools' SimplePool used here (injectable for tests). */
 export interface PoolLike {
@@ -116,11 +116,15 @@ export interface FetchResult {
   pubkey: string;
 }
 
+const loadPool = () => import("nostr-tools/pool");
+/** Loads what publishing needs, without opening any connection. */
+export const preload = (): Promise<unknown> => loadPool();
+
 let shared: PoolLike | undefined;
 async function resolvePool(opts: NostrOptions): Promise<PoolLike> {
   if (opts.pool) return opts.pool;
   if (!shared) {
-    const { SimplePool } = await import("nostr-tools/pool");
+    const { SimplePool } = await loadPool();
     shared = new SimplePool();
   }
   return shared;
@@ -222,6 +226,8 @@ export async function publishPaste(
 /**
  * Joins the content of chunks 1..count-1 of `pubkey`'s paste after `head`. Events by other
  * authors are ignored; a missing or tombstoned chunk means the paste cannot be read.
+ * A query ends after `ms` with whatever has arrived, which on a slow connection is only some of
+ * the chunks: the missing ones are asked for again as long as each round brings new ones.
  */
 async function joinChunks(
   pool: PoolLike,
@@ -233,24 +239,32 @@ async function joinChunks(
 ): Promise<string> {
   if (count === 1) return head.content;
   const ids = Array.from({ length: count - 1 }, (_, i) => chunkId(nostrId, i + 1));
-  const events = await pool.querySync(
-    relays,
-    { kinds: [PASTE_KIND], authors: [head.pubkey], "#d": ids },
-    { maxWait: ms },
-  );
   const newest = new Map<string, Event>();
-  for (const event of events) {
-    const d = tagValue(event, "d");
-    if (d === undefined || !ids.includes(d)) continue;
-    if (event.kind !== PASTE_KIND || event.pubkey !== head.pubkey || !verifyEvent(event)) continue;
-    const seen = newest.get(d);
-    if (!seen || event.created_at > seen.created_at) newest.set(d, event);
+  let missing = ids;
+  while (missing.length > 0) {
+    const events = await pool.querySync(
+      relays,
+      { kinds: [PASTE_KIND], authors: [head.pubkey], "#d": missing },
+      { maxWait: ms },
+    );
+    for (const event of events) {
+      const d = tagValue(event, "d");
+      if (d === undefined || !ids.includes(d)) continue;
+      if (event.kind !== PASTE_KIND || event.pubkey !== head.pubkey || !verifyEvent(event))
+        continue;
+      const seen = newest.get(d);
+      if (!seen || event.created_at > seen.created_at) newest.set(d, event);
+    }
+    const left = ids.filter((d) => !newest.has(d));
+    if (left.length === missing.length) break;
+    missing = left;
   }
   const parts = [head.content];
   for (const d of ids) {
     const event = newest.get(d);
-    if (!event || event.content === "")
-      throw new NotFoundError(`Part ${parts.length + 1} of ${count} of this paste is missing`);
+    const part = `Part ${parts.length + 1} of ${count} of this paste`;
+    if (!event) throw new IncompleteAnswerError(`${part} is missing`);
+    if (event.content === "") throw new NotFoundError(`${part} was deleted`);
     parts.push(event.content);
   }
   return parts.join("");
@@ -264,11 +278,14 @@ export async function fetchPaste(
   const relays = [...(opts.relays ?? RELAYS)];
   const ms = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const nostrId = await deriveNostrId(secret);
+  const asked = performance.now();
   const events = await pool.querySync(
     relays,
     { kinds: [PASTE_KIND], "#d": [nostrId] },
     { maxWait: ms },
   );
+  // Relays that have nothing say so at once: a query that used up its time was cut short.
+  const cutShort = performance.now() - asked >= ms * 0.95;
 
   if (events.length === 0) {
     const reach = await Promise.allSettled(
@@ -278,6 +295,9 @@ export async function fetchPaste(
       throw new RelaysUnreachableError("No relay could be reached", {
         cause: reach.map((r) => (r.status === "rejected" ? r.reason : null)),
       });
+    }
+    if (cutShort || reach.some((r) => r.status === "rejected")) {
+      throw new IncompleteAnswerError("Paste not found, but not every relay answered");
     }
     throw new NotFoundError("Paste not found (deleted, expired or never published)");
   }
@@ -339,12 +359,12 @@ export interface DeleteOptions extends NostrOptions {
   createdAt?: number;
 }
 
-/** Chunk count and event ids of the author's live chunk 0, read from the relays. */
+/** Chunk count, event ids and newest date of the author's live chunk 0, read from the relays. */
 async function discoverChunks(
   pubkey: string,
   nostrId: string,
   opts: NostrOptions,
-): Promise<{ count: number; eventIds: string[] }> {
+): Promise<{ count: number; eventIds: string[]; createdAt: number }> {
   const pool = await resolvePool(opts);
   const events = await pool.querySync(
     [...(opts.relays ?? RELAYS)],
@@ -352,14 +372,16 @@ async function discoverChunks(
     { maxWait: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS },
   );
   let count = 1;
+  let createdAt = 0;
   const eventIds: string[] = [];
   for (const event of events) {
     if (event.pubkey !== pubkey || tagValue(event, "d") !== nostrId) continue;
     if (event.content === "" || !verifyEvent(event)) continue;
     eventIds.push(event.id);
     count = Math.max(count, chunkCount(event) ?? 1);
+    createdAt = Math.max(createdAt, event.created_at);
   }
-  return { count, eventIds };
+  return { count, eventIds, createdAt };
 }
 
 /**
@@ -373,12 +395,15 @@ export async function deletePaste(
   opts: DeleteOptions = {},
 ): Promise<{ acceptedBy: string[] }> {
   const pubkey = getPublicKey(ownerKey);
-  const now = Math.floor(Date.now() / 1000);
+  // Never older than the paste, even when this device's clock runs behind the author's: relays
+  // keep the newest event of a `d` tag and would drop an older tombstone.
+  let now = Math.max(Math.floor(Date.now() / 1000), opts.createdAt ?? 0);
   const eventIds = opts.eventId ? [opts.eventId] : [];
   let count = opts.chunks;
   if (count === undefined) {
     const found = await discoverChunks(pubkey, nostrId, opts);
     count = found.count;
+    now = Math.max(now, found.createdAt);
     for (const id of found.eventIds) if (!eventIds.includes(id)) eventIds.push(id);
   }
   count = Math.min(Math.max(1, count), MAX_CHUNKS);
@@ -389,7 +414,7 @@ export async function deletePaste(
         kind: PASTE_KIND,
         tags: [["d", d]],
         content: "",
-        created_at: Math.max(now, opts.createdAt ?? now) + 1,
+        created_at: now + 1,
       },
       ownerKey,
     ),

@@ -6,6 +6,7 @@
 import {
   CorruptPayloadError,
   ExpiredError,
+  IncompleteAnswerError,
   NotFoundError,
   PasswordRequiredError,
   RelaysUnreachableError,
@@ -16,8 +17,11 @@ import {
   WrongPasswordError,
 } from "../../core/errors";
 
-/** `retry` runs the same operation again; `home` opens a new paste; `password` asks again. */
-export type ErrorActionKind = "retry" | "home" | "password";
+/**
+ * `retry` runs the same operation again; `home` opens a new paste; `password` asks again;
+ * `reload` loads the page anew.
+ */
+export type ErrorActionKind = "retry" | "home" | "password" | "reload";
 
 export interface ErrorCopy {
   title: string;
@@ -62,6 +66,14 @@ const TABLE: [ErrorClass, (err: never) => ErrorCopy][] = [
       title: "This paste has expired",
       body: `It expired on ${new Date(err.expiresAt).toLocaleString()}. Ask the sender for a new link.`,
       action: HOME,
+    }),
+  ],
+  [
+    IncompleteAnswerError,
+    () => ({
+      title: "This paste was not found in full",
+      body: "It may be deleted or expired, or a relay is slow or down. Check your connection, then try again.",
+      action: RETRY,
     }),
   ],
   [
@@ -120,10 +132,20 @@ const FALLBACK: ErrorCopy = {
   action: RETRY,
 };
 
+/** A code file that did not load, in the words of Chromium, Firefox, Safari and Vite. */
+const CHUNK_FAILED =
+  /dynamically imported module|importing a module script failed|unable to preload css/i;
+const CHUNK: ErrorCopy = {
+  title: "Part of sealbin did not load",
+  body: "You may be offline, or sealbin was updated since this page opened. Check your connection, then reload the page.",
+  action: { kind: "reload", label: "Reload" },
+};
+
 export function describeError(err: unknown): ErrorCopy {
   for (const [Kind, copy] of TABLE) {
     if (err instanceof Kind) return (copy as (e: Error) => ErrorCopy)(err);
   }
+  if (err instanceof Error && CHUNK_FAILED.test(err.message)) return CHUNK;
   if (err instanceof Error && err.message) {
     return { ...FALLBACK, body: `${err.message}. Try again, or reload the page.` };
   }

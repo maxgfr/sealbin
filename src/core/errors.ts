@@ -37,5 +37,10 @@ export class CorruptPayloadError extends SealbinError {}
 
 /** No relay holds a readable paste for this id (never published, deleted, burned or expired). */
 export class NotFoundError extends SealbinError {}
+/**
+ * Not found, but a relay stayed silent or was cut off: the paste may still be there. Kept apart
+ * from NotFoundError so the reader is not told that a paste is gone on a slow connection.
+ */
+export class IncompleteAnswerError extends NotFoundError {}
 /** No relay could be reached, or none accepted the event. */
 export class RelaysUnreachableError extends SealbinError {}
