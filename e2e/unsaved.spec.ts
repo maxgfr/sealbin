@@ -170,6 +170,25 @@ test("a copy the browser refuses is not said to be done", async ({ page }) => {
   expect(await asksBeforeLeaving(page)).toBe(true);
 });
 
+test("a link left behind can be selected when the browser refuses to copy it", async ({ page }) => {
+  await fakeClipboard(page, false);
+  const { shareUrl } = await createPaste(page, { content: "only in the link", title: "Report" });
+  await page.getByRole("button", { name: "New paste" }).click();
+  await page.getByRole("button", { name: "Copy its link" }).click();
+  await expect(page.getByText("Could not copy: the browser refused.")).toBeVisible();
+
+  const link = page.getByRole("textbox", { name: "Link of “Report”" });
+  await expect(link).toHaveValue(shareUrl);
+  await link.focus();
+  const selected = await link.evaluate(
+    (el: HTMLInputElement) => (el.selectionEnd ?? 0) - (el.selectionStart ?? 0),
+  );
+  expect(selected).toBe(shareUrl.length);
+  // Copied by hand, it needs no keeping.
+  await link.dispatchEvent("copy");
+  await expect(page.getByText("You left “Report”")).toHaveCount(0);
+});
+
 test("a file dropped beside the editor opens in it instead of replacing the page", async ({
   page,
 }) => {

@@ -65,6 +65,41 @@ function linksToKeep(r: Result) {
   };
 }
 
+/** One link to copy, shown so that it can be selected when the browser refuses to copy it. */
+function KeptLink({
+  url,
+  what,
+  name,
+  onCopied,
+}: {
+  url: string;
+  what: "Link" | "Delete link";
+  name: string;
+  onCopied: () => void;
+}) {
+  return (
+    <div class="sb-result__row">
+      <input
+        class="sb-input"
+        aria-label={`${what} of “${name}”`}
+        readOnly
+        value={url}
+        onFocus={(e) => e.currentTarget.select()}
+        onCopy={onCopied}
+      />
+      <button
+        type="button"
+        class="sb-button"
+        onClick={async () => {
+          if (await copyText(url, what)) onCopied();
+        }}
+      >
+        Copy its {what.toLowerCase()}
+      </button>
+    </div>
+  );
+}
+
 /** Links of earlier pastes, left behind before they were copied. */
 function KeptLinksNotice() {
   return keptLinks.value.map((kept) => {
@@ -76,28 +111,22 @@ function KeptLinksNotice() {
           You left “{name}” before copying its {what}. Only this tab still has{" "}
           {what === "links" ? "them" : "it"}.
         </p>
-        <div class="sb-toolbar__group">
+        <div class="sb-kept">
           {shareUrl && (
-            <button
-              type="button"
-              class="sb-button"
-              onClick={async () => {
-                if (await copyText(shareUrl, "Link")) updateKept(id, { shareUrl: null });
-              }}
-            >
-              Copy its link
-            </button>
+            <KeptLink
+              url={shareUrl}
+              what="Link"
+              name={name}
+              onCopied={() => updateKept(id, { shareUrl: null })}
+            />
           )}
           {deleteUrl && (
-            <button
-              type="button"
-              class="sb-button"
-              onClick={async () => {
-                if (await copyText(deleteUrl, "Delete link")) updateKept(id, { deleteUrl: null });
-              }}
-            >
-              Copy its delete link
-            </button>
+            <KeptLink
+              url={deleteUrl}
+              what="Delete link"
+              name={name}
+              onCopied={() => updateKept(id, { deleteUrl: null })}
+            />
           )}
           <button
             type="button"
