@@ -17,6 +17,7 @@ import {
   WrongKeyError,
   WrongPasswordError,
 } from "./crypto";
+import { STORED_LINK, STORED_PASSWORD_LINK, STORED_PASTE } from "./testing/links";
 
 /** Argon2id at the format costs (64 MiB, 3 passes) takes about a second per derivation. */
 const ARGON_TIMEOUT = 30_000;
@@ -208,6 +209,19 @@ describe("link payload", () => {
         WrongPasswordError,
       );
       expect(await decodeLinkPayload(payload, { password: "s3cret" })).toEqual(paste());
+    },
+    ARGON_TIMEOUT,
+  );
+
+  it("opens a link made by an earlier version", async () => {
+    expect(await decodeLinkPayload(STORED_LINK)).toEqual(STORED_PASTE);
+  });
+
+  it(
+    "opens a password-protected link made by an earlier version",
+    async () => {
+      const { payload, password } = STORED_PASSWORD_LINK;
+      expect(await decodeLinkPayload(payload, { password })).toEqual(STORED_PASTE);
     },
     ARGON_TIMEOUT,
   );
