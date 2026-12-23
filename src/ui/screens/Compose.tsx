@@ -697,7 +697,7 @@ export function Compose() {
               <input
                 id="sb-password"
                 class="sb-input"
-                type={showPassword ? "text" : "password"}
+                {...(showPassword ? ({ type: "text" } as const) : ({ type: "password" } as const))}
                 value={password.value}
                 onInput={(e) => {
                   password.value = e.currentTarget.value;
