@@ -4,6 +4,7 @@ import { codeLines, createPaste, pasteInEditor, readResult, typeInEditor } from 
 const editor = (page: Page) => page.getByRole("textbox", { name: "Paste content" });
 
 /** Whether closing or reloading the tab would ask first. */
+/** Poll it for "no longer asks": the page says "copied" first, and lets go of the text a render later. */
 const asksBeforeLeaving = (page: Page) =>
   page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
 
@@ -55,7 +56,7 @@ async function relayGate(page: Page) {
 
 test("unsealed text survives the brand link and the n shortcut", async ({ page }) => {
   await page.goto("./");
-  expect(await asksBeforeLeaving(page)).toBe(false);
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
   await page.locator("#sb-title").fill("Draft");
   await typeInEditor(page, "half an hour of notes");
   await page.locator("#sb-expiry").selectOption({ label: "1 hour" });
@@ -102,7 +103,7 @@ test("links left behind uncopied are offered again until they are copied", async
   await page.getByRole("button", { name: "Copy its link" }).click();
   await page.getByRole("button", { name: "Copy its delete link" }).click();
   await expect(page.getByText("You left “Report”")).toHaveCount(0);
-  expect(await asksBeforeLeaving(page)).toBe(false);
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
 });
 
 test("a deletion that ends late does not touch the next paste", async ({ page }) => {
@@ -135,7 +136,7 @@ test("closing after a link paste asks until the link is copied", async ({ page }
   expect(await asksBeforeLeaving(page)).toBe(true);
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByText("Link copied")).toBeVisible();
-  expect(await asksBeforeLeaving(page)).toBe(false);
+  await expect.poll(() => asksBeforeLeaving(page)).toBe(false);
 });
 
 test("a QR code that could not be drawn does not count as sharing the link", async ({
@@ -157,7 +158,7 @@ test("a QR code that could not be drawn does not count as sharing the link", asy
   await createPaste(online, { content: "shown as a code" });
   await online.getByRole("button", { name: "QR code" }).click();
   await expect(online.getByRole("img", { name: "QR code of the link" })).toBeVisible();
-  expect(await asksBeforeLeaving(online)).toBe(false);
+  await expect.poll(() => asksBeforeLeaving(online)).toBe(false);
   await context.close();
 });
 
@@ -288,7 +289,7 @@ test("burn: the last copy of the text is not left without asking", async ({ page
 
   await view.keyboard.press("c");
   await expect(view.getByText("Content copied")).toBeVisible();
-  expect(await asksBeforeLeaving(view)).toBe(false);
+  await expect.poll(() => asksBeforeLeaving(view)).toBe(false);
   await view.keyboard.press("n");
   await expect(editor(view)).toBeVisible();
   await reader.close();
