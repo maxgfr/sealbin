@@ -281,6 +281,7 @@ function PasteView({
           filename: paste.filename,
           ...(fromName === paste.lang ? {} : { lang: paste.lang }),
           content: paste.content,
+          lastCopy,
         };
         navigate({ kind: "home" });
       };

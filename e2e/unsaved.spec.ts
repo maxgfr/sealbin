@@ -228,6 +228,22 @@ test("burn: the last copy of the text is not left without asking", async ({ page
   await reader.close();
 });
 
+test("burn: a fork of the last copy is not lost on reload", async ({ page, browser }) => {
+  const { shareUrl } = await createPaste(page, { content: "only here now", burn: true });
+  const reader = await browser.newContext();
+  const view = await reader.newPage();
+  await view.goto(shareUrl);
+  await view.getByRole("button", { name: "Reveal and destroy" }).click();
+  await expect(view.getByText("This paste is destroyed")).toBeVisible({ timeout: 15_000 });
+  await view.keyboard.press("f");
+  await expect(editor(view)).toHaveText("only here now");
+  expect(await asksBeforeLeaving(view)).toBe(true);
+  // Like any text not sealed yet, it survives a trip to another screen.
+  await view.getByRole("link", { name: "sealbin" }).click();
+  await expect(editor(view)).toHaveText("only here now");
+  await reader.close();
+});
+
 test("line numbers do not each carry the whole paste, and still link to their line", async ({
   page,
 }) => {

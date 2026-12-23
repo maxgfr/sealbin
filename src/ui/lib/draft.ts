@@ -21,6 +21,8 @@ export interface ComposeDraft
   extends Partial<Pick<Paste, "title" | "filename" | "lang" | "content">> {
   /** Present when the draft is text left unsealed in Compose, not a fork. */
   unsealed?: UnsealedOptions;
+  /** A fork of a burned paste nobody copied: this text exists nowhere else. */
+  lastCopy?: boolean;
 }
 
 export const composeDraft = signal<ComposeDraft | null>(null);

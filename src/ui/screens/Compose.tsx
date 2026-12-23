@@ -132,7 +132,7 @@ export function Compose() {
   const fileInput = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const errorBox = useRef<HTMLParagraphElement>(null);
-  /** The text a fork started from: unchanged, there is nothing of the reader's to lose. */
+  /** The text of a fork whose original still exists: unchanged, there is nothing to lose. */
   const forked = useSignal("");
   const mounted = useRef(true);
   const [showPassword, setShowPassword] = useState(false);
@@ -157,7 +157,7 @@ export function Compose() {
         burn.value = own.burn;
         password.value = own.password;
         modeChoice.value = own.mode;
-      } else {
+      } else if (!draft.lastCopy) {
         forked.value = draft.content ?? "";
       }
     }
