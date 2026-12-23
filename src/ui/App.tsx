@@ -11,11 +11,12 @@
  */
 import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import type { Route } from "../core/link";
+import { type Route, serializeRoute } from "../core/link";
 import { Shortcuts } from "./components/Shortcuts";
 import { ThemePicker } from "./components/ThemePicker";
 import { ToastRegion } from "./components/Toast";
 import { reloadedOnce, setReloaded } from "./lib/reloadGuard";
+import { mayLeave, unsaved } from "./lib/unsaved";
 import { route, routeKey, visit } from "./routes";
 import { Compose } from "./screens/Compose";
 import { NotFound } from "./screens/NotFound";
@@ -23,16 +24,19 @@ import { NotFound } from "./screens/NotFound";
 type ViewRoute = Extract<Route, { kind: "link" | "nostr" }>;
 type DeleteRoute = Extract<Route, { kind: "delete" }>;
 
+const HOME_HREF = serializeRoute({ kind: "home" });
+
 const loadView = () => import("./screens/View").then((m) => m.View);
 const loadDelete = () => import("./screens/Delete").then((m) => m.Delete);
 
 /**
  * A chunk failed to load, most likely because a new deploy removed it. Fetch the new service
  * worker (it skips waiting and claims the page), wait for it to take control, then reload once.
- * Returns false when the reload was already tried in this tab.
+ * Returns false when the reload was already tried in this tab, or would lose something unsaved:
+ * the error then offers the reload instead.
  */
 async function reloadForUpdate(): Promise<boolean> {
-  if (reloadedOnce()) return false;
+  if (reloadedOnce() || unsaved.value) return false;
   const sw = "serviceWorker" in navigator ? navigator.serviceWorker : null;
   const reg = await sw?.getRegistration();
   if (sw && reg) {
@@ -124,7 +128,14 @@ export function App() {
   return (
     <div class="sb-app">
       <header class="sb-header">
-        <a class="sb-header__brand" href="#/">
+        <a
+          class="sb-header__brand"
+          href={HOME_HREF}
+          onClick={(e) => {
+            const sameTab = !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+            if (sameTab && !mayLeave()) e.preventDefault();
+          }}
+        >
           sealbin
         </a>
         <div class="sb-header__spacer" />

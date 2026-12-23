@@ -390,6 +390,11 @@ a {
   white-space: pre;
 }
 
+.sb-code__content--block {
+  display: block;
+  padding-inline: var(--sb-space-4);
+}
+
 .sb-code--wrap .sb-code__content {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -400,6 +405,14 @@ a {
   max-width: 75ch;
   font-size: var(--sb-text-md);
   line-height: var(--sb-leading-body);
+  overflow-wrap: anywhere;
+}
+
+/* A wide table scrolls in place instead of widening the page. */
+.sb-markdown table {
+  display: block;
+  overflow-x: auto;
+  overflow-wrap: normal;
 }
 
 .sb-markdown pre {
@@ -568,8 +581,8 @@ a {
 .sb-toast-region {
   position: fixed;
   bottom: var(--sb-space-4);
-  left: 50%;
-  translate: -50% 0;
+  inset-inline: var(--sb-space-4);
+  align-items: center;
   z-index: var(--sb-z-toast);
   display: flex;
   flex-direction: column;
@@ -613,6 +626,13 @@ a {
 @media (max-width: 40rem) {
   .sb-main {
     padding: var(--sb-space-3) var(--sb-space-4);
+  }
+
+  /* The badges leave no room beside it: the title gets lines of its own, in full. */
+  .sb-toolbar__title {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .sb-compose__actions {
@@ -755,7 +775,7 @@ legend.sb-field__label {
   }
 
   .sb-theme-picker__select {
-    max-width: none;
+    max-width: 6.5rem;
     padding-inline: var(--sb-space-1);
     font-size: var(--sb-text-xs);
   }
@@ -834,4 +854,31 @@ legend.sb-field__label {
 /* Lazy screen load error: message, then a reload button */
 .sb-notice__body {
   margin: 0 0 var(--sb-space-2);
+}
+
+/* Touch screens: fields of 16px (iOS zooms the page into smaller ones), targets of 44px. */
+@media (pointer: coarse) {
+  .sb-input,
+  .sb-select,
+  .sb-editor {
+    font-size: 1rem;
+  }
+
+  .sb-input,
+  .sb-select,
+  .sb-button,
+  .sb-segmented__option,
+  .sb-check {
+    min-height: 2.75rem;
+  }
+
+  .sb-header__help {
+    min-width: 2.75rem;
+  }
+
+  /* Two 16px selects have to fit a 360px header beside the brand. */
+  .sb-theme-picker__select {
+    width: 5.25rem;
+    font-size: 1rem;
+  }
 }

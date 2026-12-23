@@ -63,16 +63,18 @@ export function parseThemePref(raw: string | null): ThemePref {
   };
 }
 
-function readStored(): ThemePref {
+/** The saved choice, or null when there is none or storage is refused. */
+function readStored(): ThemePref | null {
   try {
-    return parseThemePref(globalThis.localStorage?.getItem(THEME_STORAGE_KEY) ?? null);
+    const raw = globalThis.localStorage?.getItem(THEME_STORAGE_KEY) ?? null;
+    return raw === null ? null : parseThemePref(raw);
   } catch (err) {
-    console.warn("sealbin: theme preference unavailable, using defaults", err);
-    return DEFAULT_PREF;
+    console.warn("sealbin: theme preference unavailable", err);
+    return null;
   }
 }
 
-export const themePref = signal<ThemePref>(readStored());
+export const themePref = signal<ThemePref>(readStored() ?? DEFAULT_PREF);
 
 const darkQuery = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
 const systemDark = signal(darkQuery?.matches ?? false);
@@ -98,8 +100,18 @@ export function applyTheme(pref: ThemePref = themePref.value, root = document.do
   else root.dataset.theme = pref.scheme;
 }
 
+/** Follows a choice made in another tab. Only reads: two open tabs never answer each other. */
+export function followOtherTabs(win: Window = window): void {
+  win.addEventListener("storage", (e) => {
+    if (e.key !== THEME_STORAGE_KEY && e.key !== null) return;
+    themePref.value = readStored() ?? DEFAULT_PREF;
+    applyTheme();
+  });
+}
+
 export function setThemePref(next: Partial<ThemePref>): void {
-  const pref = { ...themePref.value, ...next };
+  // On top of what is stored: another tab may have changed the other half since.
+  const pref = { ...(readStored() ?? themePref.value), ...next };
   themePref.value = pref;
   applyTheme(pref);
   try {

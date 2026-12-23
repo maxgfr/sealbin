@@ -101,6 +101,10 @@ export function loadLanguages(): Promise<LangInfo[]> {
       .map(({ id, name, aliases }): LangInfo => (aliases ? { id, name, aliases } : { id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
+  // A failure is not kept: the next screen that needs the list asks again.
+  infosPromise.catch(() => {
+    infosPromise = undefined;
+  });
   return infosPromise;
 }
 
@@ -173,12 +177,20 @@ function isJsonDocument(content: string): boolean {
 
 /**
  * Guess a Shiki id from content with highlight.js `highlightAuto` (lazy chunk). Returns "" (plain
- * text) unless the best guess is relevant enough and clearly ahead of the second best.
+ * text) unless the best guess is relevant enough and clearly ahead of the second best, and when
+ * highlight.js cannot be loaded (offline): a paste is never refused for want of its colours.
  */
 export async function detectLang(content: string, infos: readonly LangInfo[]): Promise<string> {
   const exact = fromShebang(content) ?? (isJsonDocument(content) ? "json" : null);
   if (exact) return resolveLang(exact, infos) ?? "";
-  const { default: hljs } = await import("highlight.js/lib/common");
+  const hljs = await import("highlight.js/lib/common").then(
+    (m) => m.default,
+    (err: unknown) => {
+      console.warn("sealbin: language detection unavailable, sealing as plain text", err);
+      return null;
+    },
+  );
+  if (!hljs) return "";
   // highlightAuto is linear in input size; a sample is enough to guess.
   const best = hljs.highlightAuto(content.slice(0, 20_000), DETECTABLE);
   if (!best.language || best.relevance < DETECT_MIN_RELEVANCE) return "";

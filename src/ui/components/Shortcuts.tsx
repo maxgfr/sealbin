@@ -8,6 +8,7 @@
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { defaultKeybindingsHandlerIgnore, tinykeys } from "tinykeys";
+import { mayLeave } from "../lib/unsaved";
 import { navigate } from "../routes";
 
 export type ActionId =
@@ -97,7 +98,7 @@ export function Shortcuts() {
     const single: Record<string, (e: KeyboardEvent) => void> = {
       n: (e) => {
         e.preventDefault();
-        navigate({ kind: "home" });
+        if (mayLeave()) navigate({ kind: "home" });
       },
       "[Shift]+?": (e) => {
         e.preventDefault();

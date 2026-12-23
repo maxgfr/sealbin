@@ -30,12 +30,12 @@ interface EditorProps {
   onFile?: (file: File) => void;
 }
 
-/** Shiki ids whose CodeMirror name differs. */
 /** CodeMirror's line separator for `text`: CRLF when the text uses it, else the default (LF). */
 export function lineSeparatorFor(text: string) {
   return text.includes("\r\n") ? EditorState.lineSeparator.of("\r\n") : [];
 }
 
+/** Shiki ids whose CodeMirror name differs. */
 const CM_NAMES: Record<string, string> = { shellscript: "shell", docker: "dockerfile" };
 
 export function Editor({ value, revision, onChange, lang, label, onFile }: EditorProps) {

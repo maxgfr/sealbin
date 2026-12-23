@@ -6,7 +6,7 @@
  * Prefill: set `composeDraft` (lib/draft.ts) before navigating home. `$mod+S` (Shortcuts) creates.
  */
 import { useComputed, useSignal, useSignalEffect } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Paste } from "../../core/codec";
 import type { Route } from "../../core/link";
 import { Editor } from "../components/Editor";
@@ -14,7 +14,8 @@ import { QrDialog } from "../components/QrDialog";
 import { CREATE_ARIA_KEYS, CREATE_KEY, useShortcutActions } from "../components/Shortcuts";
 import { SizeMeter } from "../components/SizeMeter";
 import { toast } from "../components/Toast";
-import { takeDraft } from "../lib/draft";
+import { copyText } from "../lib/clipboard";
+import { composeDraft, takeDraft } from "../lib/draft";
 import { describeError } from "../lib/errors";
 import {
   DEFAULT_EXPIRY,
@@ -25,12 +26,22 @@ import {
 } from "../lib/expiry";
 import { detectLang, type LangInfo, langFromFilename, langLabel, loadLanguages } from "../lib/lang";
 import { fitsQr, pasteBytes, tooLargeText } from "../lib/size";
+import { readTextFile } from "../lib/textFile";
+import { keepLinks, keptLinks, updateKept, useHold } from "../lib/unsaved";
 import { routeUrl } from "../routes";
 
 type Mode = "link" | "nostr";
 
+/** Wait after the first character before loading the sealing code, to leave typing alone. */
+const PRELOAD_MS = 1_000;
+
 interface Result {
+  /** Title or filename, to tell pastes apart once their page is left. */
+  name: string;
   shareUrl: string;
+  /** Copied, opened or shown as a QR code: the link exists outside this page. */
+  shared: boolean;
+  deleteCopied: boolean;
   /** Nostr only. Shown once: it is not recoverable afterwards. */
   deleteUrl: string | null;
   /** Short links only: what "Delete now" needs. Null once deleted. */
@@ -41,19 +52,61 @@ interface Result {
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-async function copy(text: string, what: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(`${what} copied`);
-  } catch (err) {
-    toast(`Could not copy: ${errorText(err)}`, "error");
-  }
+/** What would be lost by leaving the result page now. */
+function linksToKeep(r: Result) {
+  const deleted = r.deleteUrl !== null && r.owner === null;
+  return {
+    name: r.name,
+    shareUrl: r.shared || deleted ? null : r.shareUrl,
+    deleteUrl: r.deleteCopied || deleted ? null : r.deleteUrl,
+  };
 }
 
-async function readTextFile(file: File): Promise<string> {
-  const text = await file.text();
-  if (text.includes("\u0000")) throw new Error(`${file.name} is not a text file`);
-  return text;
+/** Links of earlier pastes, left behind before they were copied. */
+function KeptLinksNotice() {
+  return keptLinks.value.map((kept) => {
+    const { id, name, shareUrl, deleteUrl } = kept;
+    const what = shareUrl && deleteUrl ? "links" : shareUrl ? "link" : "delete link";
+    return (
+      <div key={id} class="sb-notice sb-notice--warning">
+        <p class="sb-notice__body">
+          You left “{name}” before copying its {what}. Only this tab still has{" "}
+          {what === "links" ? "them" : "it"}.
+        </p>
+        <div class="sb-toolbar__group">
+          {shareUrl && (
+            <button
+              type="button"
+              class="sb-button"
+              onClick={async () => {
+                if (await copyText(shareUrl, "Link")) updateKept(id, { shareUrl: null });
+              }}
+            >
+              Copy its link
+            </button>
+          )}
+          {deleteUrl && (
+            <button
+              type="button"
+              class="sb-button"
+              onClick={async () => {
+                if (await copyText(deleteUrl, "Delete link")) updateKept(id, { deleteUrl: null });
+              }}
+            >
+              Copy its delete link
+            </button>
+          )}
+          <button
+            type="button"
+            class="sb-button sb-button--ghost"
+            onClick={() => updateKept(id, { shareUrl: null, deleteUrl: null })}
+          >
+            Forget it
+          </button>
+        </div>
+      </div>
+    );
+  });
 }
 
 export function Compose() {
@@ -79,6 +132,10 @@ export function Compose() {
   const fileInput = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const errorBox = useRef<HTMLParagraphElement>(null);
+  /** The text a fork started from: unchanged, there is nothing of the reader's to lose. */
+  const forked = useSignal("");
+  const mounted = useRef(true);
+  const [showPassword, setShowPassword] = useState(false);
 
   const mode = useComputed<Mode>(() => (burn.value ? "nostr" : modeChoice.value));
   const filenameLang = useComputed(() => langFromFilename(filename.value, languages.value));
@@ -93,6 +150,16 @@ export function Compose() {
       if (draft.title !== undefined) title.value = draft.title;
       if (draft.filename !== undefined) filename.value = draft.filename;
       if (draft.lang !== undefined) draftLang.value = draft.lang;
+      const own = draft.unsealed;
+      if (own) {
+        chosenLang.value = own.chosenLang;
+        expiry.value = own.expiry;
+        burn.value = own.burn;
+        password.value = own.password;
+        modeChoice.value = own.mode;
+      } else {
+        forked.value = draft.content ?? "";
+      }
     }
     loadLanguages().then(
       (list) => {
@@ -100,6 +167,46 @@ export function Compose() {
       },
       (err: unknown) => toast(`Language list unavailable: ${errorText(err)}`, "error"),
     );
+    return () => {
+      // Another screen, or a fresh Compose, takes over: leave what is not saved anywhere.
+      mounted.current = false;
+      if (result.value) {
+        keepLinks(linksToKeep(result.value), location.href);
+      } else if (isUnsealed()) {
+        composeDraft.value = {
+          title: title.value,
+          filename: filename.value,
+          lang: draftLang.value,
+          content: content.value,
+          unsealed: {
+            chosenLang: chosenLang.value,
+            expiry: expiry.value,
+            burn: burn.value,
+            password: password.value,
+            mode: modeChoice.value,
+          },
+        };
+      }
+    };
+  }, []);
+
+  // A file dropped beside the editor would otherwise replace the page, and the text with it.
+  useEffect(() => {
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      const file = e.dataTransfer?.files[0];
+      if (!file || e.defaultPrevented) return;
+      e.preventDefault();
+      if (!result.value) void openFile(file);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
   }, []);
 
   useSignalEffect(() => {
@@ -122,16 +229,30 @@ export function Compose() {
     if (hasResult) resultHeading.current?.focus();
   }, [hasResult]);
 
-  // The delete link exists only on this page: warn before leaving while it is still needed.
-  const guardLeave = result.value?.owner != null;
+  // The text until it is sealed, then the links until they are copied, exist only on this page.
+  const left = result.value && linksToKeep(result.value);
+  useHold(left ? left.shareUrl !== null || left.deleteUrl !== null : isUnsealed());
+
+  // Sealing code is loaded while the paste is written: a deploy, or losing the network, between
+  // opening the page and Create must not leave a text that cannot be sealed.
+  const started = content.value !== "";
+  const shareMode = mode.value;
   useEffect(() => {
-    if (!guardLeave) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [guardLeave]);
+    if (!started) return;
+    const timer = setTimeout(() => {
+      const loading: Promise<unknown> =
+        shareMode === "nostr"
+          ? import("../../core/nostr").then(({ preload }) => preload())
+          : import("../../core/codec");
+      // Create loads it again and reports its own failure.
+      loading.catch(() => {});
+    }, PRELOAD_MS);
+    return () => clearTimeout(timer);
+  }, [started, shareMode]);
+
+  function isUnsealed(): boolean {
+    return content.value.trim() !== "" && content.value !== forked.value;
+  }
 
   function fail(message: string) {
     error.value = message;
@@ -168,10 +289,17 @@ export function Compose() {
         return;
       }
       const pw = password.value ? { password: password.value } : {};
+      const fresh = {
+        name: paste.title || paste.filename || "Untitled paste",
+        shared: false,
+        deleteCopied: false,
+      };
+      let sealed: Result;
       if (mode.value === "link") {
         const payload = await encodeLinkPayload(paste, pw);
         const share: Route = { kind: "link", payload, password: password.value !== "" };
-        result.value = {
+        sealed = {
+          ...fresh,
           shareUrl: routeUrl(share, location),
           deleteUrl: null,
           owner: null,
@@ -181,7 +309,8 @@ export function Compose() {
       } else {
         const { publishPaste } = await import("../../core/nostr");
         const r = await publishPaste(paste, pw);
-        result.value = {
+        sealed = {
+          ...fresh,
           shareUrl: routeUrl({ kind: "nostr", secret: r.secret }, location),
           deleteUrl: routeUrl(
             { kind: "delete", nostrId: r.nostrId, ownerKey: r.ownerKey },
@@ -197,10 +326,15 @@ export function Compose() {
           burn: paste.burn,
         };
       }
+      // Published while the author was already on another screen: its links are still theirs.
+      if (mounted.current) result.value = sealed;
+      else keepLinks(linksToKeep(sealed), location.href);
       password.value = "";
+      setShowPassword(false);
     } catch (err) {
-      const { title: what, body } = describeError(err);
-      fail(`Could not create the paste. ${what}. ${body}`);
+      const { title: what, body, action } = describeError(err);
+      const first = action.kind === "reload" ? " Copy your text first: reloading clears it." : "";
+      fail(`Could not create the paste. ${what}. ${body}${first}`);
     } finally {
       busy.value = false;
     }
@@ -209,13 +343,23 @@ export function Compose() {
   useShortcutActions({
     create: () => void create(),
     qr: () => {
-      if (result.value) qrOpen.value = true;
+      if (result.value && fitsQr(result.value.shareUrl)) showQr();
     },
   });
 
+  function mark(done: Partial<Pick<Result, "shared" | "deleteCopied">>) {
+    if (result.value) result.value = { ...result.value, ...done };
+  }
+
+  function showQr() {
+    qrOpen.value = true;
+    mark({ shared: true });
+  }
+
   async function openFile(file: File) {
+    if (busy.value) return;
     try {
-      const text = await readTextFile(file);
+      const { text, guessed } = await readTextFile(file);
       if (
         content.value.trim() !== "" &&
         !window.confirm(`Replace the current text with ${file.name}?`)
@@ -224,6 +368,7 @@ export function Compose() {
       }
       setText(text);
       filename.value = file.name;
+      if (guessed) toast(`${file.name} is not UTF-8: check its accents.`, "error");
     } catch (err) {
       toast(`Could not open the file. ${errorText(err)}`, "error");
     }
@@ -241,6 +386,8 @@ export function Compose() {
     chosenLang.value = "";
     draftLang.value = "";
     burn.value = false;
+    forked.value = "";
+    if (result.value) keepLinks(linksToKeep(result.value), location.href);
     result.value = null;
   }
 
@@ -282,11 +429,20 @@ export function Compose() {
               Share link
             </label>
             <div class="sb-result__row">
-              <input id="sb-share-url" class="sb-input" readOnly value={shareUrl} />
+              <input
+                id="sb-share-url"
+                class="sb-input"
+                readOnly
+                value={shareUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                onCopy={() => mark({ shared: true })}
+              />
               <button
                 type="button"
                 class="sb-button sb-button--primary"
-                onClick={() => copy(shareUrl, "Link")}
+                onClick={async () => {
+                  if (await copyText(shareUrl, "Link")) mark({ shared: true });
+                }}
               >
                 Copy link
               </button>
@@ -316,11 +472,20 @@ export function Compose() {
                 Delete link
               </label>
               <div class="sb-result__row">
-                <input id="sb-delete-url" class="sb-input" readOnly value={deleteUrl} />
+                <input
+                  id="sb-delete-url"
+                  class="sb-input"
+                  readOnly
+                  value={deleteUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onCopy={() => mark({ deleteCopied: true })}
+                />
                 <button
                   type="button"
                   class="sb-button"
-                  onClick={() => copy(deleteUrl, "Delete link")}
+                  onClick={async () => {
+                    if (await copyText(deleteUrl, "Delete link")) mark({ deleteCopied: true });
+                  }}
                 >
                   Copy delete link
                 </button>
@@ -343,19 +508,18 @@ export function Compose() {
           <div class="sb-compose__actions">
             <div class="sb-toolbar__group">
               {!burned && (
-                <a class="sb-button" href={shareUrl} target="_blank" rel="noopener noreferrer">
+                <a
+                  class="sb-button"
+                  href={shareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => mark({ shared: true })}
+                >
                   Open paste
                 </a>
               )}
               {fitsQr(shareUrl) && (
-                <button
-                  type="button"
-                  class="sb-button"
-                  aria-keyshortcuts="q"
-                  onClick={() => {
-                    qrOpen.value = true;
-                  }}
-                >
+                <button type="button" class="sb-button" aria-keyshortcuts="q" onClick={showQr}>
                   QR code
                 </button>
               )}
@@ -379,183 +543,203 @@ export function Compose() {
   const langs = languages.value;
   return (
     <section class="sb-compose" aria-label="New paste">
-      <div class="sb-compose__meta">
-        <div class="sb-field">
-          <label class="sb-field__label" for="sb-title">
-            Title
-          </label>
-          <input
-            id="sb-title"
-            class="sb-input"
-            value={title.value}
-            onInput={(e) => {
-              title.value = e.currentTarget.value;
-            }}
-            placeholder="Optional"
-            autoComplete="off"
-          />
-        </div>
-        <div class="sb-field">
-          <label class="sb-field__label" for="sb-filename">
-            Filename
-          </label>
-          <input
-            id="sb-filename"
-            class="sb-input"
-            value={filename.value}
-            onInput={(e) => {
-              filename.value = e.currentTarget.value;
-              // A new filename says more than the language carried over from a fork.
-              draftLang.value = "";
-            }}
-            placeholder="e.g. main.rs"
-            autoComplete="off"
-            spellcheck={false}
-          />
-        </div>
-        <div class="sb-field">
-          <label class="sb-field__label" for="sb-lang">
-            Language
-          </label>
-          <select
-            id="sb-lang"
-            class="sb-select"
-            value={chosenLang.value}
-            onChange={(e) => {
-              chosenLang.value = e.currentTarget.value;
-            }}
-            aria-describedby="sb-lang-hint"
-          >
-            <option value="">Automatic</option>
-            {langs.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </select>
-          <span id="sb-lang-hint" class="sb-field__hint">
-            {chosenLang.value
-              ? "Chosen by hand."
-              : draftLang.value
-                ? `${langLabel(draftLang.value, langs)}, from the original paste.`
-                : filenameLang.value !== null
-                  ? `${langLabel(filenameLang.value, langs)}, from the filename.`
-                  : "Detected from the content when you create."}
-          </span>
-        </div>
-      </div>
-
-      <Editor
-        value={content.value}
-        revision={revision.value}
-        onChange={(v) => {
-          content.value = v;
-        }}
-        lang={editorLang.value}
-        label="Paste content"
-        onFile={openFile}
-      />
-
-      <div class="sb-compose__options">
-        <div class="sb-field">
-          <label class="sb-field__label" for="sb-expiry">
-            Expires
-          </label>
-          <select
-            id="sb-expiry"
-            class="sb-select"
-            value={expiry.value}
-            onChange={(e) => {
-              const v = e.currentTarget.value;
-              if (isExpiryId(v)) expiry.value = v;
-            }}
-          >
-            {EXPIRY_OPTIONS.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div class="sb-field">
-          <label class="sb-field__label" for="sb-password">
-            Password
-          </label>
-          <input
-            id="sb-password"
-            class="sb-input"
-            type="password"
-            value={password.value}
-            onInput={(e) => {
-              password.value = e.currentTarget.value;
-            }}
-            placeholder="Optional"
-            autoComplete="new-password"
-          />
-        </div>
-        <fieldset class="sb-field">
-          <legend class="sb-field__label">Share as</legend>
-          <div class="sb-segmented">
-            <button
-              type="button"
-              class="sb-segmented__option"
-              aria-pressed={mode.value === "link"}
-              disabled={burn.value}
-              onClick={() => {
-                modeChoice.value = "link";
+      <KeptLinksNotice />
+      {/* Frozen while sealing: what is typed then would be missing from the paste. */}
+      <div class="sb-compose" inert={busy.value}>
+        <div class="sb-compose__meta">
+          <div class="sb-field">
+            <label class="sb-field__label" for="sb-title">
+              Title
+            </label>
+            <input
+              id="sb-title"
+              class="sb-input"
+              value={title.value}
+              onInput={(e) => {
+                title.value = e.currentTarget.value;
               }}
-            >
-              Link
-            </button>
-            <button
-              type="button"
-              class="sb-segmented__option"
-              aria-pressed={mode.value === "nostr"}
-              onClick={() => {
-                modeChoice.value = "nostr";
-              }}
-            >
-              Short link (Nostr)
-            </button>
+              placeholder="Optional"
+              autoComplete="off"
+            />
           </div>
-        </fieldset>
-        <label class="sb-check">
-          <input
-            type="checkbox"
-            checked={burn.value}
-            onChange={(e) => {
-              burn.value = e.currentTarget.checked;
-            }}
-          />
-          Burn after reading
-        </label>
+          <div class="sb-field">
+            <label class="sb-field__label" for="sb-filename">
+              Filename
+            </label>
+            <input
+              id="sb-filename"
+              class="sb-input"
+              value={filename.value}
+              onInput={(e) => {
+                filename.value = e.currentTarget.value;
+                // A new filename says more than the language carried over from a fork.
+                draftLang.value = "";
+              }}
+              placeholder="e.g. main.rs"
+              autoComplete="off"
+              spellcheck={false}
+            />
+          </div>
+          <div class="sb-field">
+            <label class="sb-field__label" for="sb-lang">
+              Language
+            </label>
+            <select
+              id="sb-lang"
+              class="sb-select"
+              value={chosenLang.value}
+              onChange={(e) => {
+                chosenLang.value = e.currentTarget.value;
+              }}
+              aria-describedby="sb-lang-hint"
+            >
+              <option value="">Automatic</option>
+              {langs.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            <span id="sb-lang-hint" class="sb-field__hint">
+              {chosenLang.value
+                ? "Chosen by hand."
+                : draftLang.value
+                  ? `${langLabel(draftLang.value, langs)}, from the original paste.`
+                  : filenameLang.value !== null
+                    ? `${langLabel(filenameLang.value, langs)}, from the filename.`
+                    : "Detected from the content when you create."}
+            </span>
+          </div>
+        </div>
+
+        <Editor
+          value={content.value}
+          revision={revision.value}
+          onChange={(v) => {
+            content.value = v;
+          }}
+          lang={editorLang.value}
+          label="Paste content"
+          onFile={openFile}
+        />
+
+        <div class="sb-compose__options">
+          <div class="sb-field">
+            <label class="sb-field__label" for="sb-expiry">
+              Expires
+            </label>
+            <select
+              id="sb-expiry"
+              class="sb-select"
+              value={expiry.value}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                if (isExpiryId(v)) expiry.value = v;
+              }}
+            >
+              {EXPIRY_OPTIONS.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div class="sb-field">
+            <label class="sb-field__label" for="sb-password">
+              Password
+            </label>
+            <div class="sb-result__row">
+              <input
+                id="sb-password"
+                class="sb-input"
+                type={showPassword ? "text" : "password"}
+                value={password.value}
+                onInput={(e) => {
+                  password.value = e.currentTarget.value;
+                }}
+                placeholder="Optional"
+                autoComplete="new-password"
+                autoCapitalize="none"
+                spellcheck={false}
+              />
+              <button
+                type="button"
+                class="sb-button"
+                aria-label="Show password"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword((on) => !on)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+          </div>
+          <fieldset class="sb-field">
+            <legend class="sb-field__label">Share as</legend>
+            <div class="sb-segmented">
+              <button
+                type="button"
+                class="sb-segmented__option"
+                aria-pressed={mode.value === "link"}
+                disabled={burn.value}
+                onClick={() => {
+                  modeChoice.value = "link";
+                }}
+              >
+                Link
+              </button>
+              <button
+                type="button"
+                class="sb-segmented__option"
+                aria-pressed={mode.value === "nostr"}
+                onClick={() => {
+                  modeChoice.value = "nostr";
+                }}
+              >
+                Short link (Nostr)
+              </button>
+            </div>
+          </fieldset>
+          <label class="sb-check">
+            <input
+              type="checkbox"
+              checked={burn.value}
+              onChange={(e) => {
+                burn.value = e.currentTarget.checked;
+              }}
+            />
+            Burn after reading
+          </label>
+        </div>
+
+        <p class="sb-field__hint">
+          {burn.value
+            ? "Burn after reading needs a short link: the first reader deletes it from the relays."
+            : mode.value === "link"
+              ? "Everything stays in the link. Expiry is checked by the reader's browser."
+              : "Stored encrypted on public Nostr relays, which drop it when it expires."}
+        </p>
+
+        <SizeMeter
+          paste={{
+            // PASTE_VERSION; codec.ts stays out of the entry chunk
+            v: 1,
+            title: title.value.trim(),
+            lang: editorLang.value,
+            filename: filename.value.trim(),
+            expiresAt: expiresAt(expiry.value),
+            burn: burn.value,
+            content: content.value,
+          }}
+          password={password.value !== ""}
+          mode={mode.value}
+          onShortLink={() => {
+            modeChoice.value = "nostr";
+          }}
+        />
       </div>
-
-      <p class="sb-field__hint">
-        {burn.value
-          ? "Burn after reading needs a short link: the first reader deletes it from the relays."
-          : mode.value === "link"
-            ? "Everything stays in the link. Expiry is checked by the reader's browser."
-            : "Stored encrypted on public Nostr relays, which drop it when it expires."}
+      <p class="sb-visually-hidden" role="status">
+        {busy.value ? "Sealing…" : ""}
       </p>
-
-      <SizeMeter
-        paste={{
-          // PASTE_VERSION; codec.ts stays out of the entry chunk
-          v: 1,
-          title: title.value.trim(),
-          lang: editorLang.value,
-          filename: filename.value.trim(),
-          expiresAt: expiresAt(expiry.value),
-          burn: burn.value,
-          content: content.value,
-        }}
-        password={password.value !== ""}
-        mode={mode.value}
-        onShortLink={() => {
-          modeChoice.value = "nostr";
-        }}
-      />
 
       {error.value && (
         <p class="sb-notice sb-notice--error" role="alert" tabIndex={-1} ref={errorBox}>
@@ -580,6 +764,7 @@ export function Compose() {
           <button
             type="button"
             class="sb-button sb-button--ghost"
+            disabled={busy.value}
             onClick={() => fileInput.current?.click()}
           >
             Open file…

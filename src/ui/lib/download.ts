@@ -42,11 +42,13 @@ export function extensionFor(lang: string): string {
 
 /** Characters reserved in filenames on common systems; control characters are replaced too. */
 const RESERVED = /[\\/:*?"<>|]/g;
+/** Marks that reorder text on screen: "invoice[RLO]fdp.exe" reads as "invoiceexe.pdf". */
+const BIDI = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 function safeFilename(name: string): string {
-  return Array.from(name.replace(RESERVED, "_"), (ch) => (ch.charCodeAt(0) < 0x20 ? "_" : ch)).join(
-    "",
-  );
+  return Array.from(name.replace(RESERVED, "_").replace(BIDI, ""), (ch) =>
+    ch.charCodeAt(0) < 0x20 ? "_" : ch,
+  ).join("");
 }
 
 /** Name for the downloaded file: the paste's filename, else `paste.<ext>` from its language. */

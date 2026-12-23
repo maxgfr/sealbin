@@ -13,6 +13,11 @@ describe("downloadName", () => {
     expect(downloadName({ filename: "..", lang: "python" })).toBe("paste.py");
   });
 
+  it("drops the marks that hide a file's real extension", () => {
+    expect(downloadName({ filename: "invoice\u202efdp.exe", lang: "" })).toBe("invoicefdp.exe");
+    expect(downloadName({ filename: "résumé 😀.txt", lang: "" })).toBe("résumé 😀.txt");
+  });
+
   it("falls back to paste.<ext> from the language", () => {
     expect(downloadName({ filename: "", lang: "typescript" })).toBe("paste.ts");
     expect(downloadName({ filename: "", lang: "markdown" })).toBe("paste.md");

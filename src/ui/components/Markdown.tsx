@@ -95,6 +95,10 @@ function loadRenderer(): Promise<(md: string) => string> {
         });
     },
   );
+  // A failure is not kept: opening the rendered view again tries again.
+  renderer.catch(() => {
+    renderer = undefined;
+  });
   return renderer;
 }
 

@@ -1,7 +1,9 @@
 /**
  * Read-only code with line numbers. Shiki tokens are rendered as elements (no markup strings);
  * until they arrive, or for plain text and pastes over the highlight limits, the lines are plain.
- * Line numbers link to `#…&L5`; shift-click extends the selection to a range.
+ * Line numbers link to `#…&L5`; shift-click extends the selection to a range. In link mode that
+ * URL holds the whole paste, so it is written on a line number only while it is pointed at or
+ * focused: on every line at once, a 1 MB log would fill gigabytes.
  */
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { LineRange } from "../../core/link";
@@ -39,6 +41,9 @@ function tokenStyle(t: Token) {
     textDecoration: fs & UNDERLINE ? "underline" : undefined,
   };
 }
+
+/** Above this many lines, the text is shown in one block: one row per line would freeze the tab. */
+export const NUMBERED_MAX_LINES = 50_000;
 
 export interface CodeViewProps {
   content: string;
@@ -108,7 +113,10 @@ export function CodeView({ content, lang, wrap, lines, lineHref, onSelectLines }
   }, [theme, themed]);
 
   const plain = splitLines(content);
-  let rows: Token[][] = plain.map((text) => (text ? [{ content: text, offset: 0 }] : []));
+  const numbered = plain.length <= NUMBERED_MAX_LINES;
+  let rows: Token[][] = numbered
+    ? plain.map((text) => (text ? [{ content: text, offset: 0 }] : []))
+    : [];
   if (result) {
     rows = result.lines;
     // Shiki keeps the empty line after a trailing newline; the plain split does not.
@@ -124,6 +132,18 @@ export function CodeView({ content, lang, wrap, lines, lineHref, onSelectLines }
     }
   }, [lines, rows.length]);
 
+  const pointAt = (e: Event) => {
+    const link = e.currentTarget;
+    if (!(link instanceof HTMLAnchorElement) || !lineHref) return;
+    const n = Number(link.textContent);
+    link.setAttribute("href", lineHref({ start: n, end: n }));
+  };
+  const leave = (e: Event) => {
+    const link = e.currentTarget;
+    if (!(link instanceof HTMLAnchorElement) || link.matches(":hover, :focus")) return;
+    link.setAttribute("href", `#L${link.textContent}`);
+  };
+
   const colors = result ?? surface;
   const style = themed && colors ? { background: colors.bg, color: colors.fg } : undefined;
   return (
@@ -135,6 +155,8 @@ export function CodeView({ content, lang, wrap, lines, lineHref, onSelectLines }
             ? `${HIGHLIGHT_MAX_BYTES / 1024} KB`
             : `${HIGHLIGHT_MAX_LINES.toLocaleString("en")} lines`}
           : shown as plain text.
+          {!numbered &&
+            ` Line numbers are off over ${NUMBERED_MAX_LINES.toLocaleString("en")} lines.`}
         </p>
       )}
       {failed && <p class="sb-notice">Highlighting is unavailable: shown as plain text.</p>}
@@ -147,6 +169,7 @@ export function CodeView({ content, lang, wrap, lines, lineHref, onSelectLines }
       >
         <pre>
           <code>
+            {!numbered && <span class="sb-code__content sb-code__content--block">{content}</span>}
             {rows.map((tokens, i) => {
               const n = i + 1;
               const on = lines !== undefined && n >= lines.start && n <= lines.end;
@@ -159,8 +182,12 @@ export function CodeView({ content, lang, wrap, lines, lineHref, onSelectLines }
                   {lineHref ? (
                     <a
                       class="sb-code__number"
-                      href={lineHref({ start: n, end: n })}
+                      href={`#L${n}`}
                       aria-label={`Line ${n}`}
+                      onPointerEnter={pointAt}
+                      onPointerLeave={leave}
+                      onFocus={pointAt}
+                      onBlur={leave}
                       onClick={(e) => {
                         if (!onSelectLines || e.metaKey || e.ctrlKey || e.button !== 0) return;
                         e.preventDefault();
