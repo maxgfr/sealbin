@@ -164,6 +164,9 @@ export function Shortcuts() {
           ))}
         </dl>
         <p class="sb-field__hint">Single keys are off while you type in a field or the editor.</p>
+        <p class="sb-field__hint">
+          <a href="./about/">What sealbin does, and its limits</a>
+        </p>
         <div class="sb-dialog__actions">
           <button
             type="button"

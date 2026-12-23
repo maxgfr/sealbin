@@ -147,8 +147,9 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         // App shell (html, css, fonts, icons, entry JS closure with CodeMirror) + link mode offline.
         globPatterns: ["**/*.{html,css,woff2,svg,webmanifest}", "**/*.js"],
-        // move.html copies the data of the old address: a page of its own, always from the network.
-        globIgnores: ["sw.js", "workbox-*.js", "move.html"],
+        // Pages of their own, always from the network: move.html copies the data of the old
+        // address, about/ explains the app to visitors and search engines.
+        globIgnores: ["sw.js", "workbox-*.js", "move.html", "about/**"],
         manifestTransforms: [
           (entries) => {
             const shell = new Set([
@@ -160,7 +161,11 @@ export default defineConfig({
           },
         ],
         navigateFallback: `${BASE}index.html`,
-        navigateFallbackDenylist: [/^\/move\.html/],
+        navigateFallbackDenylist: [
+          /^\/move\.html/,
+          /^\/about(\/|$)/,
+          /^\/(robots\.txt|sitemap\.xml|og\.png)$/,
+        ],
         runtimeCaching: [
           {
             // Lazy chunks (Shiki grammars/themes, highlight.js, marked, nostr-tools, ...), same origin only.

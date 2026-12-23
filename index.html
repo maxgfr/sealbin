@@ -3,15 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>sealbin</title>
-    <meta
-      name="description"
-      content="Encrypted pastebin that runs entirely in your browser: the key stays in the link."
-    />
+    <title>sealbin: encrypted pastebin that runs in your browser</title>
+    <meta name="description" content="Share a piece of text or code by link. It is encrypted before it leaves your browser, the key stays in the link, and a paste can expire or burn after reading." />
+    <link rel="canonical" href="https://sealbin.maxgfr.fr/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="sealbin" />
+    <meta property="og:title" content="sealbin: encrypted pastebin that runs in your browser" />
+    <meta property="og:description" content="Share a piece of text or code by link. It is encrypted before it leaves your browser, the key stays in the link, and a paste can expire or burn after reading." />
+    <meta property="og:url" content="https://sealbin.maxgfr.fr/" />
+    <meta property="og:image" content="https://sealbin.maxgfr.fr/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "sealbin",
+        "url": "https://sealbin.maxgfr.fr/",
+        "description": "Share a piece of text or code by link. It is encrypted before it leaves your browser, the key stays in the link, and a paste can expire or burn after reading.",
+        "image": "https://sealbin.maxgfr.fr/og.png",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "inLanguage": ["en"],
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "EUR"
+        },
+        "sameAs": "https://github.com/maxgfr/sealbin",
+        "author": {
+          "@type": "Person",
+          "name": "Maxime Golfier",
+          "url": "https://maxgfr.fr/"
+        }
+      }
+    </script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   </head>
   <body>
     <div id="app"></div>
+    <noscript>
+      <h1>sealbin: share text and code by an encrypted link</h1>
+      <p>
+        sealbin encrypts your text in the browser, so this page needs JavaScript.
+        <a href="./about/">What sealbin does, and its limits</a>.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

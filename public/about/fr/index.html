@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Partager du texte chiffré par lien : sealbin</title>
+<meta name="description" content="Les deux sortes de liens de sealbin, où se trouve le texte chiffré, comment marchent l’expiration, le mot de passe et la lecture unique, et leurs limites.">
+<link rel="canonical" href="https://sealbin.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="en" href="https://sealbin.maxgfr.fr/about/">
+<link rel="alternate" hreflang="fr" href="https://sealbin.maxgfr.fr/about/fr/">
+<link rel="alternate" hreflang="x-default" href="https://sealbin.maxgfr.fr/about/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="sealbin">
+<meta property="og:title" content="Partager du texte chiffré par lien : sealbin">
+<meta property="og:description" content="Les deux sortes de liens de sealbin, où se trouve le texte chiffré, comment marchent l’expiration, le mot de passe et la lecture unique, et leurs limites.">
+<meta property="og:url" content="https://sealbin.maxgfr.fr/about/fr/">
+<meta property="og:image" content="https://sealbin.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"sealbin","url":"https://sealbin.maxgfr.fr/","description":"Les deux sortes de liens de sealbin, où se trouve le texte chiffré, comment marchent l’expiration, le mot de passe et la lecture unique, et leurs limites.","image":"https://sealbin.maxgfr.fr/og.png","applicationCategory":"UtilitiesApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/sealbin","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#c0401f;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#c0401f 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+</style>
+</head>
+<body>
+<header><img src="../../icon.svg" alt="" width="40" height="40"><a class="name" href="../../">sealbin</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Partager un texte sans le laisser lisible sur un serveur</h1>
+<p>sealbin transforme un texte en lien : un journal d’erreurs, un bout de code, un fichier de configuration, une note. Vous collez, choisissez la durée, puis envoyez le lien. L’autre personne l’ouvre dans son navigateur, sans compte ni installation.</p>
+<p>Le texte est d’abord compressé et chiffré sur votre appareil. La clé se trouve dans la partie du lien qui suit le signe #, que les navigateurs n’envoient jamais aux sites. Aucun serveur de sealbin ne reçoit le texte : il n’y en a pas.</p>
+<p><a class="open" href="../../">Ouvrir sealbin</a></p>
+<h2>Deux sortes de liens</h2>
+<p>Par défaut, le lien contient tout le texte chiffré. Rien n’est stocké ailleurs. Le lien s’allonge donc avec le texte, et certaines messageries coupent ceux qui dépassent environ 2 000 caractères.</p>
+<p>L’autre choix est le lien court. Le texte chiffré est alors déposé sur des relais Nostr publics, des serveurs tenus par d’autres personnes, et le lien ne porte que le secret qui sert à le retrouver et à l’ouvrir. Les deux acceptent jusqu’à 2 Mo.</p>
+<h2>Expiration, mot de passe, lecture unique</h2>
+<p>Un texte peut durer dix minutes, une heure, un jour, une semaine, un mois, ou ne pas avoir de date de fin. Vous pouvez ajouter un mot de passe, à transmettre par un autre moyen : le lien seul ne suffit alors plus.</p>
+<p>Avec un lien court, vous pouvez aussi demander que le texte soit supprimé après sa lecture, et vous recevez un second lien pour le supprimer vous-même. Ce second lien ne permet pas de lire le texte.</p>
+<h2>À la lecture</h2>
+<ul>
+<li>Le code est coloré selon son langage, et le Markdown peut s’afficher mis en page.</li>
+<li>Sélectionnez une ou plusieurs lignes pour obtenir un lien qui y mène.</li>
+<li>Vous pouvez copier le contenu, le télécharger, le voir en texte brut, ou en repartir pour un nouveau texte.</li>
+<li>Les liens assez courts peuvent s’afficher en code QR.</li>
+</ul>
+<h2>Ce que sealbin ne peut pas promettre</h2>
+<ul>
+<li>Qui possède le lien complet peut lire le texte, dans l’historique d’une messagerie par exemple, sauf si vous avez mis un mot de passe.</li>
+<li>L’expiration et la suppression sont des demandes. Un relais peut les ignorer, et quelqu’un a pu copier les données chiffrées avant. Un lien qui contient son propre texte ne peut pas être supprimé du tout.</li>
+<li>Si deux personnes ouvrent au même instant un texte à lecture unique, les deux peuvent le lire.</li>
+<li>Les relais voient la taille du texte chiffré, l’heure et votre adresse IP.</li>
+<li>Vous faites confiance au code servi par ce site. Une copie altérée de la page pourrait lire ce que vous tapez.</li>
+</ul>
+<h2>Questions</h2>
+<h3>Quel chiffrement est utilisé ?</h3>
+<p>XChaCha20-Poly1305, avec une clé de 256 bits créée dans votre navigateur. Un mot de passe est renforcé par Argon2id et combiné à cette clé. Le code est public.</p>
+<h3>Puis-je m’en servir pour un mot de passe ?</h3>
+<p>Oui. Prenez un lien court à lecture unique, protégez-le par un mot de passe, et changez celui que vous avez partagé si vous doutez de la personne qui l’a ouvert.</p>
+<h3>Est-ce que ça marche hors ligne ?</h3>
+<p>Après une première visite, vous pouvez créer et ouvrir sans réseau les liens qui contiennent tout le texte. Les liens courts ont besoin d’Internet.</p>
+<h3>Peut-on envoyer des images ou des fichiers ?</h3>
+<p>Seulement du texte. Vous pouvez ouvrir un fichier texte dans l’éditeur au lieu de coller son contenu.</p>
+<h3>Est-ce gratuit ?</h3>
+<p>Oui. sealbin est un logiciel libre sous licence MIT, sans publicité ni mesure d’audience. L’interface est en anglais.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/sealbin">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://hush.maxgfr.fr/">hush</a>, <a href="https://genpass.maxgfr.fr/">genpass</a>, <a href="https://veil.maxgfr.fr/">Veil</a>.</p>
+</footer>
+</body>
+</html>

@@ -22,6 +22,9 @@ test("the service worker takes over at once: skipWaiting and clientsClaim, no wa
 
   await page.goto("./");
   await waitForController(page);
+  // The page that explains sealbin is its own document, not the app shell.
+  await page.goto("./about/");
+  await expect(page).toHaveTitle("How sealbin shares encrypted text by link");
 });
 
 test("after one visit to home, a fresh link paste and a delete link open offline", async ({
