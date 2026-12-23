@@ -105,6 +105,30 @@ test("links left behind uncopied are offered again until they are copied", async
   expect(await asksBeforeLeaving(page)).toBe(false);
 });
 
+test("a deletion that ends late does not touch the next paste", async ({ page }) => {
+  const gate = await relayGate(page);
+  await createPaste(page, { content: "first", title: "First", nostr: true });
+  gate.hold = true;
+  await page.getByRole("button", { name: "Delete now" }).click();
+  await expect.poll(() => gate.held.length).toBeGreaterThan(0);
+  gate.hold = false;
+
+  await page.getByRole("button", { name: "New paste" }).click();
+  await expect(page.getByText("You left “First”")).toBeVisible();
+  await typeInEditor(page, "second");
+  await page.getByRole("button", { name: /^Create/ }).click();
+  const { deleteUrl } = await readResult(page);
+  await expect(page.getByRole("button", { name: "Delete now" })).toBeEnabled();
+  for (const send of gate.held) send();
+
+  await expect(page.getByText("“First” deleted")).toBeVisible();
+  await expect(page.locator("#sb-delete-url")).toHaveValue(deleteUrl ?? "");
+  await expect(page.getByText("Paste deleted.")).toHaveCount(0);
+  await page.getByRole("button", { name: "New paste" }).click();
+  await expect(page.getByText("You left “Untitled paste”")).toBeVisible();
+  await expect(page.getByText("You left “First”")).toHaveCount(0);
+});
+
 test("closing after a link paste asks until the link is copied", async ({ page }) => {
   await fakeClipboard(page, true);
   await createPaste(page, { content: "only in the link" });

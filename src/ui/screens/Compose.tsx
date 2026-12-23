@@ -27,7 +27,7 @@ import {
 import { detectLang, type LangInfo, langFromFilename, langLabel, loadLanguages } from "../lib/lang";
 import { fitsQr, pasteBytes, tooLargeText } from "../lib/size";
 import { readTextFile } from "../lib/textFile";
-import { keepLinks, keptLinks, updateKept, useHold } from "../lib/unsaved";
+import { forgetLinks, keepLinks, keptLinks, updateKept, useHold } from "../lib/unsaved";
 import { routeUrl } from "../routes";
 
 type Mode = "link" | "nostr";
@@ -128,7 +128,8 @@ export function Compose() {
   const result = useSignal<Result | null>(null);
   const languages = useSignal<LangInfo[]>([]);
   const qrOpen = useSignal(false);
-  const deleting = useSignal(false);
+  /** The paste being deleted, which may not be the one on display any more. */
+  const deleting = useSignal<Result["owner"]>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const errorBox = useRef<HTMLParagraphElement>(null);
@@ -392,22 +393,31 @@ export function Compose() {
   }
 
   async function deleteNow() {
-    const owner = result.value?.owner;
-    if (!owner || deleting.value) return;
-    deleting.value = true;
+    const paste = result.value;
+    if (!paste?.owner || deleting.value === paste.owner) return;
+    const owner = paste.owner;
+    deleting.value = owner;
+    // The author can go on to another paste before the relays answer: only touch this one.
+    const onDisplay = () => mounted.current && result.value?.owner === owner;
+    const name = () => (onDisplay() ? "the paste" : `“${paste.name}”`);
     try {
       const { deletePaste } = await import("../../core/nostr");
       await deletePaste(owner.ownerKey, owner.nostrId, {
         eventId: owner.eventId,
         createdAt: owner.createdAt,
       });
-      if (result.value) result.value = { ...result.value, owner: null };
-      toast("Paste deleted");
+      if (result.value && onDisplay()) {
+        result.value = { ...result.value, owner: null };
+        toast("Paste deleted");
+      } else {
+        forgetLinks(paste);
+        toast(`${name()} deleted`);
+      }
     } catch (err) {
       const { title: what, body } = describeError(err);
-      toast(`Could not delete the paste. ${what}. ${body}`, "error");
+      toast(`Could not delete ${name()}. ${what}. ${body}`, "error");
     } finally {
-      deleting.value = false;
+      if (deleting.value === owner) deleting.value = null;
     }
   }
 
@@ -498,9 +508,9 @@ export function Compose() {
                   type="button"
                   class="sb-button sb-button--danger"
                   onClick={() => void deleteNow()}
-                  disabled={deleting.value}
+                  disabled={deleting.value === owner}
                 >
-                  {deleting.value ? "Deleting…" : "Delete now"}
+                  {deleting.value === owner ? "Deleting…" : "Delete now"}
                 </button>
               </div>
             </div>

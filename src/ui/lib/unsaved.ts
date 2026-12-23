@@ -28,6 +28,15 @@ export function updateKept(id: number, left: Partial<PasteLinks>): void {
     .filter((k) => k.shareUrl !== null || k.deleteUrl !== null);
 }
 
+/** Forgets a paste that was deleted: its links open nothing any more. */
+export function forgetLinks(links: Pick<PasteLinks, "shareUrl" | "deleteUrl">): void {
+  keptLinks.value = keptLinks.value.filter(
+    (k) =>
+      (k.shareUrl === null || k.shareUrl !== links.shareUrl) &&
+      (k.deleteUrl === null || k.deleteUrl !== links.deleteUrl),
+  );
+}
+
 /** Keeps the links of a paste, except one the tab is opening right now (it is in the URL). */
 export function keepLinks(links: PasteLinks, here: string): void {
   const kept = {

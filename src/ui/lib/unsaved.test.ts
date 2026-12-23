@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { composeDraft } from "./draft";
-import { guardUnload, keepLinks, keptLinks, updateKept } from "./unsaved";
+import { forgetLinks, guardUnload, keepLinks, keptLinks, updateKept } from "./unsaved";
 
 const LINKS = {
   name: "notes",
@@ -34,6 +34,19 @@ describe("links left behind", () => {
     keptLinks.value = [];
     keepLinks({ ...LINKS, shareUrl: null, deleteUrl: null }, "https://x.example/");
     expect(keptLinks.value).toEqual([]);
+  });
+});
+
+describe("links of a deleted paste", () => {
+  it("are forgotten, whichever is left, and those of other pastes stay", () => {
+    const other = { name: "other", shareUrl: null, deleteUrl: "https://x.example/#/d/c" };
+    const here = "https://x.example/";
+    keepLinks({ ...LINKS, shareUrl: null }, here);
+    keepLinks({ ...LINKS, deleteUrl: null }, here);
+    keepLinks(other, here);
+    keepLinks({ ...other, shareUrl: "https://x.example/#/n/c", deleteUrl: null }, here);
+    forgetLinks(LINKS);
+    expect(keptLinks.value.map((k) => k.name)).toEqual(["other", "other"]);
   });
 });
 
