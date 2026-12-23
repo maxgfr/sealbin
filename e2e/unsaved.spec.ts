@@ -21,14 +21,28 @@ async function fakeClipboard(page: Page, accepts: boolean): Promise<void> {
   }, accepts);
 }
 
-/** Stands between the page and the relay: `hold` keeps events back, `refuse` answers no. */
+/**
+ * Stands between the page and the relay: `hold` keeps events back, `holdReads` the queries, and
+ * `refuse` answers no. `sent` counts the events the page asked to publish.
+ */
 async function relayGate(page: Page) {
-  const gate = { refuse: false, hold: false, held: [] as (() => void)[] };
+  const gate = {
+    refuse: false,
+    hold: false,
+    holdReads: false,
+    held: [] as (() => void)[],
+    sent: 0,
+  };
   await page.routeWebSocket(/127\.0\.0\.1:4174/, (ws) => {
     const server = ws.connectToServer();
     ws.onMessage((message) => {
       const text = String(message);
+      if (gate.holdReads && text.startsWith('["REQ"')) {
+        gate.held.push(() => server.send(message));
+        return;
+      }
       if (!text.startsWith('["EVENT"')) return server.send(message);
+      gate.sent++;
       if (gate.refuse) {
         const [, event] = JSON.parse(text) as [string, { id: string }];
         ws.send(JSON.stringify(["OK", event.id, false, "blocked: test"]));
@@ -163,6 +177,31 @@ test("burn: the paste is said to be destroyed only once a relay confirmed", asyn
   await view.getByRole("button", { name: "Destroy it now" }).click();
   await expect(view.getByText("This paste is destroyed")).toBeVisible({ timeout: 15_000 });
   await expect(view.getByRole("button", { name: "Destroy it now" })).toHaveCount(0);
+  await reader.close();
+});
+
+test("burn: leaving before the paste shows does not destroy it", async ({ page, browser }) => {
+  const { shareUrl } = await createPaste(page, { content: "never seen", burn: true });
+  const reader = await browser.newContext();
+  const view = await reader.newPage();
+  const gate = await relayGate(view);
+  await view.goto(shareUrl);
+  await expect(view.locator("#sb-burn-title")).toBeVisible();
+  gate.holdReads = true;
+  await view.getByRole("button", { name: "Reveal and destroy" }).click();
+  await expect.poll(() => gate.held.length).toBeGreaterThan(0);
+
+  await view.getByRole("link", { name: "sealbin" }).click();
+  await expect(editor(view)).toBeVisible();
+  gate.holdReads = false;
+  for (const send of gate.held) send();
+  // Time for the answer to come, and for the destruction that must not follow.
+  await view.waitForTimeout(2_000);
+  expect(gate.sent).toBe(0);
+
+  await view.goto(shareUrl);
+  await view.getByRole("button", { name: "Reveal and destroy" }).click();
+  expect((await codeLines(view)).join("\n")).toBe("never seen");
   await reader.close();
 });
 

@@ -101,6 +101,14 @@ export function View({ route }: { route: ViewRoute }) {
     if (state.s === "loading") void open();
   }, [attempt]);
 
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+
   const revealing = useRef(false);
   async function reveal(cached: Loaded) {
     if (revealing.current) return;
@@ -116,6 +124,8 @@ export function View({ route }: { route: ViewRoute }) {
     } finally {
       revealing.current = false;
     }
+    // The reader left meanwhile: nobody saw the paste, so it must not be destroyed.
+    if (!mounted.current) return;
     dropFragment();
     destroy(loaded);
   }
