@@ -55,6 +55,19 @@ describe("two tabs", () => {
     expect(JSON.parse(data.get(THEME_STORAGE_KEY) ?? "")).toEqual({ scheme: "dark", code: "nord" });
   });
 
+  it("keeps a choice that could not be saved when the other half changes", () => {
+    browser('{"scheme":"light","code":"auto"}');
+    const refuse = () => {
+      throw new DOMException("quota", "QuotaExceededError");
+    };
+    localStorage.setItem = refuse;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    setThemePref({ scheme: "dark" });
+    setThemePref({ code: "nord" });
+    expect(themePref.value).toEqual({ scheme: "dark", code: "nord" });
+    vi.restoreAllMocks();
+  });
+
   it("follows a choice made in another tab without writing back", () => {
     const data = browser(null);
     const win = new EventTarget();

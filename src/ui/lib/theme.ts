@@ -105,18 +105,24 @@ export function followOtherTabs(win: Window = window): void {
   win.addEventListener("storage", (e) => {
     if (e.key !== THEME_STORAGE_KEY && e.key !== null) return;
     themePref.value = readStored() ?? DEFAULT_PREF;
+    unsaved = false;
     applyTheme();
   });
 }
 
+/** The last choice could not be saved: what is stored is older than what is on screen. */
+let unsaved = false;
+
 export function setThemePref(next: Partial<ThemePref>): void {
   // On top of what is stored: another tab may have changed the other half since.
-  const pref = { ...(readStored() ?? themePref.value), ...next };
+  const pref = { ...((unsaved ? null : readStored()) ?? themePref.value), ...next };
   themePref.value = pref;
   applyTheme(pref);
   try {
     localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(pref));
+    unsaved = false;
   } catch (err) {
+    unsaved = true;
     console.warn("sealbin: could not save the theme preference", err);
   }
 }
