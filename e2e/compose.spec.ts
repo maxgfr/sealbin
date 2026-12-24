@@ -162,3 +162,23 @@ test("a fork's language is a starting value that a new filename overrides", asyn
   await page.locator("#sb-filename").fill("main.rs");
   await expect(hint).toHaveText(/from the filename\.$/);
 });
+
+test("an opened file replaces the language that a fork brought", async ({ page }) => {
+  await page.goto("./");
+  await typeInEditor(page, "print('forked')");
+  await page.locator("#sb-lang").selectOption({ label: "Python" });
+  await page.getByRole("button", { name: /^Create/ }).click();
+  const { shareUrl } = await readResult(page);
+  await page.goto(shareUrl);
+  await page.getByRole("button", { name: "Fork" }).click();
+  await expect(page.locator("#sb-lang-hint")).toHaveText("Python, from the original paste.");
+
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.locator("input[type=file]").setInputFiles({
+    name: "main.rs",
+    mimeType: "text/plain",
+    buffer: Buffer.from("fn main() {}\n"),
+  });
+  await expect(page.locator("#sb-filename")).toHaveValue("main.rs");
+  await expect(page.locator("#sb-lang-hint")).toHaveText("Rust, from the filename.");
+});

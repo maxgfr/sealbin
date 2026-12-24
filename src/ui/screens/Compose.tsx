@@ -400,6 +400,8 @@ export function Compose() {
       }
       setText(text);
       filename.value = file.name;
+      // Nothing is left of the paste that was forked.
+      draftLang.value = "";
       if (guessed) toast(`${file.name} is not UTF-8: check its accents.`, "error");
     } catch (err) {
       toast(`Could not open the file. ${errorText(err)}`, "error");
