@@ -65,6 +65,12 @@ function linksToKeep(r: Result) {
   };
 }
 
+/** Whether a copy took the whole link: a part of one opens nothing. */
+function isWhole(e: { currentTarget: HTMLInputElement }): boolean {
+  const { selectionStart, selectionEnd, value } = e.currentTarget;
+  return selectionStart === 0 && selectionEnd === value.length;
+}
+
 /** One link to copy, shown so that it can be selected when the browser refuses to copy it. */
 function KeptLink({
   url,
@@ -85,7 +91,9 @@ function KeptLink({
         readOnly
         value={url}
         onFocus={(e) => e.currentTarget.select()}
-        onCopy={onCopied}
+        onCopy={(e) => {
+          if (isWhole(e)) onCopied();
+        }}
       />
       <button
         type="button"
@@ -479,7 +487,9 @@ export function Compose() {
                 readOnly
                 value={shareUrl}
                 onFocus={(e) => e.currentTarget.select()}
-                onCopy={() => mark({ shared: true })}
+                onCopy={(e) => {
+                  if (isWhole(e)) mark({ shared: true });
+                }}
               />
               <button
                 type="button"
@@ -522,7 +532,9 @@ export function Compose() {
                   readOnly
                   value={deleteUrl}
                   onFocus={(e) => e.currentTarget.select()}
-                  onCopy={() => mark({ deleteCopied: true })}
+                  onCopy={(e) => {
+                    if (isWhole(e)) mark({ deleteCopied: true });
+                  }}
                 />
                 <button
                   type="button"

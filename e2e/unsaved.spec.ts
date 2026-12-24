@@ -403,3 +403,17 @@ test("the password can be shown before sealing", async ({ page }) => {
   await expect(password).toHaveAttribute("type", "text");
   await expect(password).toHaveValue("correct horse");
 });
+
+test("copying a part of a link does not count as having the link", async ({ page }) => {
+  await createPaste(page, { content: "only in the link", title: "Report" });
+  const copyPart = (el: HTMLInputElement) => {
+    el.setSelectionRange(0, 8);
+    el.dispatchEvent(new ClipboardEvent("copy", { bubbles: true }));
+  };
+  await page.locator("#sb-share-url").evaluate(copyPart);
+  expect(await asksBeforeLeaving(page)).toBe(true);
+  await page.getByRole("button", { name: "New paste" }).click();
+
+  await page.getByRole("textbox", { name: "Link of “Report”" }).evaluate(copyPart);
+  await expect(page.getByText("You left “Report” before copying its link.")).toBeVisible();
+});
