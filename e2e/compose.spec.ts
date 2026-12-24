@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { createPaste, readResult, typeInEditor } from "./helpers";
+import { createPaste, pasteInEditor, readResult, typeInEditor } from "./helpers";
 
 /** Compose's own error, not the toast region (an always-present, empty role=alert live region). */
 const createError = (page: Page) => page.getByRole("alert").filter({ hasText: "Nothing to seal" });
@@ -181,4 +181,14 @@ test("an opened file replaces the language that a fork brought", async ({ page }
   });
   await expect(page.locator("#sb-filename")).toHaveValue("main.rs");
   await expect(page.locator("#sb-lang-hint")).toHaveText("Rust, from the filename.");
+});
+
+test("the size of a short link paste is not said to be its encrypted size", async ({ page }) => {
+  await page.goto("./");
+  await pasteInEditor(page, "a".repeat(100_000));
+  await page.getByRole("button", { name: "Short link (Nostr)" }).click();
+  const meter = page.locator(".sb-size-meter");
+  await expect(meter).toContainText("100 KB of 2.1 MB");
+  // Compressed and encrypted, this text weighs a few hundred bytes.
+  await expect(meter).toContainText("Size before compression");
 });

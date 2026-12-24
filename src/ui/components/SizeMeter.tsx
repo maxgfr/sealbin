@@ -86,8 +86,8 @@ export function SizeMeter({
       state === "error"
         ? tooLarge
         : chunks > 1
-          ? `Encrypted size on relays, stored as ${chunks} events`
-          : "Encrypted size on relays";
+          ? `Size before compression, stored on relays as ${chunks} events`
+          : "Size before compression";
   }
   const pct = Math.min(100, (bytes / MAX_PASTE_BYTES) * 100);
   return (
