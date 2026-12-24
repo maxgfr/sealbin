@@ -231,8 +231,12 @@ function PasteView({
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
+  const mounted = useRef(true);
   useEffect(() => {
     if (focusTitle) title.current?.focus({ preventScroll: true });
+    return () => {
+      mounted.current = false;
+    };
   }, []);
 
   // A burned paste is nowhere else: ask before leaving it uncopied, or before the relays answer.
@@ -293,6 +297,8 @@ function PasteView({
       // Compose derives the language from the filename again; only a language the filename does
       // not give is carried over (if the language list fails to load, it is carried as before).
       const draft = (fromName: string | null) => {
+        // The reader went elsewhere while the language list was loading.
+        if (!mounted.current) return;
         composeDraft.value = {
           title: paste.title,
           filename: paste.filename,

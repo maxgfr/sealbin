@@ -433,3 +433,35 @@ test("a deletion under way cannot be taken for one that was called off", async (
   for (const send of gate.held) send();
   await expect(page.getByRole("heading", { name: "Paste deleted" })).toBeVisible();
 });
+
+test("a fork that ends late does not take the reader away from the next paste", async ({
+  page,
+  browser,
+}) => {
+  const first = await createPaste(page, { content: "first text", filename: "notes.txt" });
+  const second = await createPaste(page, { content: "second text", title: "Second" });
+
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  const reader = await context.newPage();
+  await reader.goto(first.shareUrl);
+  await expect(reader.locator("section.sb-code")).toBeVisible();
+  let hold = true;
+  const held: (() => void)[] = [];
+  await reader.route(/\/assets\/[^/]+\.js$/, (r) => {
+    if (hold) held.push(() => void r.continue());
+    else void r.continue();
+  });
+  await reader.keyboard.press("f");
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await reader.evaluate((hash) => {
+    location.hash = hash;
+  }, new URL(second.shareUrl).hash);
+  await expect(reader.locator("#sb-view-title")).toHaveText("Second");
+
+  hold = false;
+  for (const go of held) go();
+  await reader.waitForLoadState("networkidle");
+  await reader.waitForTimeout(500);
+  await expect(reader.locator("#sb-view-title")).toHaveText("Second");
+  await context.close();
+});
