@@ -4,9 +4,11 @@ An end-to-end encrypted pastebin that runs entirely in your browser. There is no
 
 **Live:** https://sealbin.maxgfr.fr/
 
-| Compose                                  | View (light)                                          | View (dark)                                         | Burn after reading                               |
-| ---------------------------------------- | ----------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------ |
-| ![Compose](docs/screenshots/compose.png) | ![View, light theme](docs/screenshots/view-light.png) | ![View, dark theme](docs/screenshots/view-dark.png) | ![Burn after reading](docs/screenshots/burn.png) |
+[![Demo: a script is sealed with a password into a link, then a colleague opens the link, types the password and highlights the lines that matter](docs/demo.webp)](https://sealbin.maxgfr.fr/)
+
+| View (dark)                                         | Burn after reading                               |
+| --------------------------------------------------- | ------------------------------------------------ |
+| ![View, dark theme](docs/screenshots/view-dark.png) | ![Burn after reading](docs/screenshots/burn.png) |
 
 ## Features
 
