@@ -8,7 +8,7 @@
  * reader may have burned it since this tab loaded it. The paste is said to be destroyed only once
  * every relay has accepted it; until then the reader can ask again.
  */
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Paste } from "../../core/codec";
 import { ExpiredError, PasswordRequiredError, WrongPasswordError } from "../../core/errors";
 import { type LineRange, type Route, serializeRoute } from "../../core/link";
@@ -243,7 +243,8 @@ function PasteView({
   // A download does not settle it: the browser does not tell whether the file was saved.
   const lastCopy = burned !== null && !copied;
   useHold(lastCopy || burned?.s === "asking");
-  useEffect(() => {
+  // Before the next key press: an effect that waits for a paint would still ask the old question.
+  useLayoutEffect(() => {
     if (!lastCopy) return;
     leaveQuestion.value = downloaded
       ? "This paste exists only on this page and in the file, if it was saved. Leave now?"
