@@ -37,6 +37,9 @@ test("password-protected link: wrong password is refused, the right one unlocks"
   // The password was stretched in the key-derivation worker, not on the page's thread.
   expect(authorWorkers.urls).toHaveLength(1);
   expect(await authorWorkers.keys()).toBe(1);
+  const note = page.locator(".sb-result .sb-field__hint").first();
+  await expect(note).toContainText("The password is not in the link");
+  await expect(note).not.toContainText("Anyone with it can read");
 
   const reader = await browser.newContext();
   const view = await reader.newPage();

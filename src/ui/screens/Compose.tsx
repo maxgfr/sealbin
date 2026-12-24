@@ -51,6 +51,8 @@ interface Result {
   deletedOn?: string;
   mode: Mode;
   burn: boolean;
+  /** A password was asked for: the link alone opens nothing. */
+  locked: boolean;
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -334,6 +336,7 @@ export function Compose() {
         name: paste.title || paste.filename || "Untitled paste",
         shared: false,
         deleteCopied: false,
+        locked: password.value !== "",
       };
       let sealed: Result;
       if (mode.value === "link") {
@@ -467,6 +470,7 @@ export function Compose() {
     const { shareUrl, deleteUrl, owner, deletedOn } = result.value;
     const kind = result.value.mode;
     const burned = result.value.burn;
+    const locked = result.value.locked;
     return (
       <section class="sb-compose" aria-labelledby="sb-result-title">
         <div class="sb-result">
@@ -502,8 +506,11 @@ export function Compose() {
               </button>
             </div>
             <span class="sb-field__hint">
+              {locked && "The password is not in the link: send it another way. "}
               {kind === "link"
-                ? "The key is in the link. Anyone with it can read the paste."
+                ? locked
+                  ? "Anyone with both can read the paste."
+                  : "The key is in the link. Anyone with it can read the paste."
                 : burned
                   ? "The key is in the link. Opening it destroys the paste, so don't open it yourself."
                   : "The key is in the link. Relays only store ciphertext."}
