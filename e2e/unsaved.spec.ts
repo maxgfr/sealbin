@@ -417,3 +417,19 @@ test("copying a part of a link does not count as having the link", async ({ page
   await page.getByRole("textbox", { name: "Link of “Report”" }).evaluate(copyPart);
   await expect(page.getByText("You left “Report” before copying its link.")).toBeVisible();
 });
+
+test("a deletion under way cannot be taken for one that was called off", async ({ page }) => {
+  const { deleteUrl } = await createPaste(page, { content: "to delete", nostr: true });
+  const gate = await relayGate(page);
+  await page.goto("about:blank");
+  await page.goto(deleteUrl ?? "");
+  const keep = page.getByRole("button", { name: "Keep it" });
+  await expect(keep).toBeEnabled();
+  gate.hold = true;
+  await page.getByRole("button", { name: "Delete paste" }).click();
+  await expect.poll(() => gate.held.length).toBeGreaterThan(0);
+  await expect(keep).toBeDisabled();
+  gate.hold = false;
+  for (const send of gate.held) send();
+  await expect(page.getByRole("heading", { name: "Paste deleted" })).toBeVisible();
+});

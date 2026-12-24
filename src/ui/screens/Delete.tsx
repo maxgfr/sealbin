@@ -84,7 +84,13 @@ export function Delete({ route }: { route: DeleteRoute }) {
         >
           {state.s === "deleting" ? "Deleting…" : error ? "Try again" : "Delete paste"}
         </button>
-        <button type="button" class="sb-button" onClick={() => navigate({ kind: "home" })}>
+        <button
+          type="button"
+          class="sb-button"
+          // The relays are already asked: leaving would not stop them.
+          disabled={state.s === "deleting"}
+          onClick={() => navigate({ kind: "home" })}
+        >
           Keep it
         </button>
       </div>
