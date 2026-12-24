@@ -80,6 +80,9 @@ export function guardUnload(win: Window = window): () => void {
 /** Question to ask before leaving the screen inside the app, or null. */
 export const leaveQuestion = signal<string | null>(null);
 
+/** Asks it. A yes also holds for the hashchange that follows: the router asks there too. */
 export function mayLeave(): boolean {
-  return leaveQuestion.value === null || window.confirm(leaveQuestion.value);
+  if (leaveQuestion.value !== null && !window.confirm(leaveQuestion.value)) return false;
+  leaveQuestion.value = null;
+  return true;
 }

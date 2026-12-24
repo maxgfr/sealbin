@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseRoute, type Route, serializeRoute } from "../core/link";
-import { baseUrl, navigate, route, routeKey, routeUrl, startRouter, visit } from "./routes";
+import { leaveQuestion, mayLeave } from "./lib/unsaved";
+import {
+  baseUrl,
+  dropFragment,
+  navigate,
+  route,
+  routeKey,
+  routeUrl,
+  startRouter,
+  visit,
+} from "./routes";
 
 const loc = { origin: "https://sealbin.maxgfr.fr", pathname: "/" };
 
@@ -8,8 +18,13 @@ const loc = { origin: "https://sealbin.maxgfr.fr", pathname: "/" };
 function fakeWindow(hash = "") {
   const listeners = new Set<() => void>();
   const clicks = new Set<(e: MouseEvent) => void>();
+  const setUrl = (_s: unknown, _t: string, url: string) => {
+    hash = url.startsWith("#") ? url : "";
+  };
   const win = {
     location: {
+      pathname: "/",
+      search: "",
       get hash() {
         return hash;
       },
@@ -20,9 +35,8 @@ function fakeWindow(hash = "") {
     },
     history: {
       state: null,
-      replaceState: (_s: unknown, _t: string, url: string) => {
-        hash = url;
-      },
+      replaceState: setUrl,
+      pushState: vi.fn(setUrl),
     },
     addEventListener: (type: string, l: (e: MouseEvent) => void) =>
       (type === "click" ? clicks : listeners).add(l),
@@ -152,6 +166,54 @@ describe("router", () => {
     const before = visit.value;
     clickLink(lines);
     expect(visit.value).toBe(before);
+    stop();
+  });
+});
+
+describe("leaving the only copy of a paste", () => {
+  const confirm = vi.fn<(question?: string) => boolean>();
+  afterEach(() => {
+    leaveQuestion.value = null;
+    confirm.mockReset();
+    vi.unstubAllGlobals();
+  });
+
+  /** A burned paste on display: its secret is out of the URL, and it is nowhere else. */
+  function burned() {
+    vi.stubGlobal("window", { confirm });
+    const fake = fakeWindow("#/l/abc");
+    const stop = startRouter(fake.win);
+    dropFragment(fake.win);
+    leaveQuestion.value = "Leave?";
+    return { ...fake, stop, shown: route.value, seen: visit.value };
+  }
+
+  it("asks when the browser goes back, and stays when the answer is no", () => {
+    const { win, getHash, stop, shown, seen } = burned();
+    confirm.mockReturnValue(false);
+    for (const hash of ["#/", "#/l/abc"]) {
+      win.location.hash = hash;
+      expect(route.value).toBe(shown);
+      expect(visit.value).toBe(seen);
+      expect(getHash()).toBe("");
+    }
+    // It goes back over the entry the browser went to, and asks again the next time.
+    expect(win.history.pushState).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledTimes(2);
+
+    confirm.mockReturnValue(true);
+    win.location.hash = "#/";
+    expect(route.value).toEqual({ kind: "home" });
+    stop();
+  });
+
+  it("does not ask twice when a button or a link already did", () => {
+    const { win, stop } = burned();
+    confirm.mockReturnValue(true);
+    expect(mayLeave()).toBe(true);
+    navigate({ kind: "home" }, { win });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(route.value).toEqual({ kind: "home" });
     stop();
   });
 });

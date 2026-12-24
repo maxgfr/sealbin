@@ -295,6 +295,29 @@ test("burn: the last copy of the text is not left without asking", async ({ page
   await reader.close();
 });
 
+test("burn: the Back button asks too before it leaves the last copy", async ({ page, browser }) => {
+  const { shareUrl } = await createPaste(page, { content: "last copy", burn: true });
+  const reader = await browser.newContext();
+  const view = await reader.newPage();
+  await view.goto("./#/");
+  await expect(editor(view)).toBeVisible();
+  // The link opened in the tab of the app: Back stays in the page, no unload asks.
+  await view.goto(shareUrl);
+  await view.getByRole("button", { name: "Reveal and destroy" }).click();
+  await expect(view.getByText("This paste is destroyed")).toBeVisible({ timeout: 15_000 });
+
+  for (let i = 0; i < 2; i++) {
+    const asked = view.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+    await view.evaluate(() => history.back());
+    await asked;
+    expect((await codeLines(view)).join("\n")).toBe("last copy");
+  }
+  view.once("dialog", (dialog) => dialog.accept());
+  await view.evaluate(() => history.back());
+  await expect(editor(view)).toBeVisible();
+  await reader.close();
+});
+
 test("burn: a download that may not have been saved does not end the warning", async ({
   page,
   browser,

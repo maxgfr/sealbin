@@ -6,6 +6,7 @@
  */
 import { signal } from "@preact/signals";
 import { parseRoute, type Route, serializeRoute } from "../core/link";
+import { mayLeave } from "./lib/unsaved";
 
 export type { Route };
 
@@ -27,6 +28,12 @@ export const visit = signal(0);
 /** Subscribe `route` to the window's hash; returns the unsubscribe function. */
 export function startRouter(win: Window = window): () => void {
   const sync = () => {
+    // Back, Forward and the address bar ask only here, once the URL has changed: a no puts it
+    // back. The only screen that asks has no fragment left (see `dropFragment`).
+    if (!mayLeave()) {
+      win.history.pushState(null, "", `${win.location.pathname}${win.location.search}`);
+      return;
+    }
     const next = parseRoute(win.location.hash);
     if (serializeRoute(next) === serializeRoute(route.value)) visit.value++;
     route.value = next;

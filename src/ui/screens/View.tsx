@@ -300,6 +300,8 @@ function PasteView({
           content: paste.content,
           lastCopy,
         };
+        // Compose has the text now: nothing is lost by leaving.
+        leaveQuestion.value = null;
         navigate({ kind: "home" });
       };
       if (!paste.filename) return draft(null);
