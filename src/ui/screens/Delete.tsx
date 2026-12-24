@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from "preact/hooks";
 import type { Route } from "../../core/link";
+import { partOf } from "../lib/deletion";
 import { describeError } from "../lib/errors";
 import { dropFragment, navigate } from "../routes";
 
@@ -13,7 +14,8 @@ type DeleteRoute = Extract<Route, { kind: "delete" }>;
 type State =
   | { s: "confirm" }
   | { s: "deleting" }
-  | { s: "deleted"; relays: number }
+  /** `on`: "2 of 5 relays" when some did not accept, null when all did. */
+  | { s: "deleted"; relays: number; on: string | null }
   | { s: "error"; error: unknown };
 
 export function Delete({ route }: { route: DeleteRoute }) {
@@ -27,8 +29,8 @@ export function Delete({ route }: { route: DeleteRoute }) {
     setState({ s: "deleting" });
     try {
       const { deletePaste } = await import("../../core/nostr");
-      const { acceptedBy } = await deletePaste(route.ownerKey, route.nostrId);
-      setState({ s: "deleted", relays: acceptedBy.length });
+      const deletion = await deletePaste(route.ownerKey, route.nostrId);
+      setState({ s: "deleted", relays: deletion.acceptedBy.length, on: partOf(deletion) });
     } catch (err) {
       setState({ s: "error", error: err });
     }
@@ -38,13 +40,23 @@ export function Delete({ route }: { route: DeleteRoute }) {
     return (
       <section class="sb-interstitial" aria-labelledby="sb-delete-title" role="status">
         <h1 id="sb-delete-title" class="sb-interstitial__title">
-          Paste deleted
+          {state.on ? `Deleted from ${state.on} only` : "Paste deleted"}
         </h1>
         <p class="sb-interstitial__body">
-          {state.relays === 1 ? "1 relay" : `${state.relays} relays`} accepted the deletion. A relay
-          that missed it can keep serving the paste until it expires, or for good if it never does.
+          {state.on
+            ? "The others did not accept the deletion: the share link may still open the paste from them, until it expires, or for good if it never does. Try again, or keep the delete link to do it later."
+            : `${state.relays === 1 ? "1 relay" : `${state.relays} relays`} accepted the deletion. The share link no longer opens the paste.`}
         </p>
         <div class="sb-interstitial__actions">
+          {state.on && (
+            <button
+              type="button"
+              class="sb-button sb-button--danger"
+              onClick={() => void destroy()}
+            >
+              Try again
+            </button>
+          )}
           <button
             type="button"
             class="sb-button sb-button--primary"
